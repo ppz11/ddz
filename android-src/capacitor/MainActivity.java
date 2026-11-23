@@ -146,11 +146,14 @@ public class MainActivity extends BridgeActivity {
        注意：这是自定义私有方法，父类没有同名方法，不能加 @Override
        —— 加了会报「method does not override or implement a method from a supertype」。 */
     private void hideCacheFromGallery() {
+        /* v99 缓存目录选 A：只碰 /data/data/<包名>/ 内部私有目录。
+           绝不主动创建 /Android/data/<包名>/files、/cache 这两个「外部」目录 ——
+           它们虽然也在 App 私有区，但部分文件管理器和系统管家能列出「该 App 有个目录」，
+           v98 会为了写 .nomedia 主动把它们建出来，等于自己暴露了痕迹。
+           真正的媒体缓存只在 no_backup/ddz_media/（cacheRoot() 里已带 .nomedia）。 */
         File[] roots = new File[]{
                 getFilesDir(),
                 getCacheDir(),
-                getExternalFilesDir(null),
-                getExternalCacheDir(),
                 new File(getFilesDir(), "webview"),
                 new File(getCacheDir(), "webview"),
                 new File(getFilesDir(), "ddz_cache"),
@@ -616,6 +619,13 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setBadge(final int n) {
             try { BadgeUtil.setBadge(MainActivity.this, n); } catch (Throwable ignored) { }
+        }
+
+        /** v92：按 id 撤掉一条系统通知。查看消息 / 接听或拒绝来电时调用，
+            让通知栏那条自动消失，角标由 JS 侧 setBadge 同步减回去。 */
+        @JavascriptInterface
+        public void cancelNotify(final int id) {
+            try { DDZPushService.cancelNotification(MainActivity.this, id); } catch (Throwable ignored) { }
         }
 
         /**

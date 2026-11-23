@@ -1,0 +1,14 @@
+v91 自检
+========
+[1] CSS 修复前（真 Chromium，牌局 play 阶段，dpr=2）
+    #tchat cls="tchat hidden" display=flex visibility=visible
+    x=784 w=610 h=2 border=1px z=20 innerHTML=0  → 截图里一条横道
+[2] CSS 修复后
+    #tchat display=none  → 手牌区域无任何细长覆盖层
+[3] 牌面 PNG 逐格扫描（2340x1260，65 格）
+    只有 row4 col2（牌背）有菱形网格线；54 张牌无横贯暗线 → 图不用重做
+[4] 版本 content="v91"；JS 语法 0 失败；页面 JS 异常 0
+[5] 点「房间聊天」按钮时 :not(.hidden) 生效，面板正常展开（回归通过）
+[6] server.js / shared / 5 个 Java / workflow 与 v90 逐字节一致
+    → 不用 restart、不用重编译 APK
+[7] 未覆盖：真机 WebView 与 GitHub runner 未实跑

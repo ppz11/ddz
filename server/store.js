@@ -67,6 +67,48 @@ function putUpload(name, mime, buf, meta) {
   return get().uploads[id];
 }
 function getUpload(id) { return get().uploads[id]; }
+/* v94：清库 / 旧备份恢复后，db.json 里的 uploads 索引可能丢了，但 data/uploads/
+   下的文件本体还在，表情包、图片、视频、语音的 url 也都还在。这里按 id 回扫
+   磁盘，自动补建索引 —— 老表情、老文件不用重传就能复活，不再 404。 */
+function recoverUpload(id) {
+  id = String(id || '');
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) return null;          // 防路径穿越
+  if (get().uploads[id]) return get().uploads[id];
+  let files = [];
+  try { files = fs.readdirSync(UP_DIR); } catch (e) { return null; }
+  const f = files.find(function (x) { return x === id || x.indexOf(id + '.') === 0; });
+  if (!f) return null;
+  const fp = path.join(UP_DIR, f);
+  let size = 0;
+  try { size = fs.statSync(fp).size; } catch (e) { return null; }
+  const ext = (path.extname(f) || '').toLowerCase();
+  const mimeByExt = {
+    '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.gif':'image/gif',
+    '.webp':'image/webp', '.bmp':'image/bmp', '.svg':'image/svg+xml',
+    '.mp3':'audio/mpeg', '.m4a':'audio/mp4', '.aac':'audio/mp4', '.ogg':'audio/ogg',
+    '.wav':'audio/wav', '.amr':'audio/amr', '.webm':'audio/webm', '.3gp':'audio/3gpp',
+    '.mp4':'video/mp4', '.m4v':'video/mp4', '.mov':'video/quicktime', '.mkv':'video/x-matroska',
+    '.avi':'video/x-msvideo', '.pdf':'application/pdf', '.txt':'text/plain'
+  };
+  /* 无后缀时按魔数兜底（表情上传常没有扩展名） */
+  let mime = mimeByExt[ext] || '';
+  if (!mime) {
+    try {
+      const fd = fs.openSync(fp, 'r'); const buf = Buffer.alloc(12);
+      fs.readSync(fd, buf, 0, 12, 0); fs.closeSync(fd);
+      const h = buf.toString('hex');
+      if (/^474946383(961|761)/.test(h)) mime = 'image/gif';
+      else if (/^89504e470d0a1a0a/.test(h)) mime = 'image/png';
+      else if (/^ffd8ff/.test(h)) mime = 'image/jpeg';
+      else if (/^52494646/.test(h) && h.slice(16,24) === '57454250') mime = 'image/webp';
+    } catch (e) { }
+  }
+  const rec = { id: id, file: f, name: f, mime: mime || 'application/octet-stream',
+                size: size, ts: Date.now(), meta: { recovered: true } };
+  get().uploads[id] = rec;
+  save();
+  return rec;
+}
 function uploadPath(rec) { return path.join(UP_DIR, rec.file); }
 function delUpload(id) {
   const u = get().uploads[id];
@@ -95,4 +137,4 @@ function putUploadFromPath(name, mime, srcPath, size, meta) {
 }
 
 module.exports = { get, save, flush, nextId, ensure, putUpload, putUploadFromPath,
-                   getUpload, uploadPath, delUpload, UP_DIR, DATA_DIR };
+                   getUpload, recoverUpload, uploadPath, delUpload, UP_DIR, DATA_DIR };

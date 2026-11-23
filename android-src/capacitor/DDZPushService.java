@@ -447,6 +447,15 @@ public class DDZPushService extends Service {
         playAlert(ctx, sound, vibe);
     }
 
+    /** v92：撤掉指定 id 的消息通知（不影响 ddz_keep 保活通知）。 */
+    public static void cancelNotification(Context ctx, int id) {
+        if (ctx == null) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(id <= 0 ? 20001 : id);
+        } catch (Throwable ignored) { }
+    }
+
     private static void playAlert(Context ctx, boolean sound, boolean vibe) {
         if (ctx == null || (!sound && !vibe)) return;
         try {

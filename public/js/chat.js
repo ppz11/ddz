@@ -11,6 +11,18 @@ window.Chat = (function () {
      原来 `===` 比较失败 → 会话开着也把消息计成未读；后台补投还会重复 +1。 */
   function U(k) { return String(k == null ? '' : k); }
   var seenChat = new Set(), readAt = {}, histTimer = null, histTry = 0, histFor = '';
+  /* v96：服务端 contacts 从来不下发 lastText，列表预览一直是「点击开始聊天」。
+     现在把每个会话最后一条消息记在本地，未接来电/新消息都能在列表里看到。 */
+  var lastByUid = {};
+  function previewOf(m) {
+    if (!m) return '';
+    if (m.callMissed) return (m.callMode === 'video' ? '视频' : '语音') + '通话邀请未接听，请回拨';
+    try { return notifyText(m); } catch (e) { return String(m.text || ''); }
+  }
+  /* v95：隐私来电注入的是【本地广告消息】，不落库。Chat.open() 会 msgs=[]，
+     chat:history 又整表替换 —— 以前一点开通知栏广告进会话，那条广告就没了。
+     用独立数组保留，历史到达时按会话合并回来；删会话/删消息时同步清掉。 */
+  var localMsgs = [];
   function syncDot() {
     var n = 0; Object.keys(unread).forEach(function (k) { n += (Number(unread[k]) || 0); });
     try { App.updateChatDot(n); } catch (e) { }
@@ -67,8 +79,13 @@ window.Chat = (function () {
       if (seenChat.size > 600) seenChat = new Set(Array.from(seenChat).slice(-300));
       /* v72：视频 / 文件 / 图片 / 语音收到就立刻开始缓存，不等点开 */
       prefetchMsg(msg);
-      // 通知栏永远只推送斗地主营销广告，绝不泄露真实内容
-      if (U(msg.from) !== U(App.me().uid)) Notifier.notifyIfHidden(mk);
+      /* v92：聊天界面普通消息 —— 不管前台后台都推通知栏 + 一声提示音 + 震动 + 角标。
+         未开隐私开关 → 真实文案「昵称：内容」；开了隐私 → 随机营销广告。
+         铃震由原生 notifyMsgEx 统一播，应用内不再重复 Sfx.msg（避免双响）。 */
+      var nkey = 'chat:' + U(msg.from);
+      if (U(msg.from) !== U(App.me().uid)) {
+        try { Display.notify(nkey, mk, notifyTitle(msg), notifyText(msg), 'chat'); } catch (e) { }
+      }
       /* v79：自己发的消息回显不算未读（以前发到对方历史 UID 时，
          服务端改写 to 会让 inThread 落空，于是给「自己」计一条未读，
          就是「明明没有未读却显示 1」的残留来源之一）。 */
@@ -77,17 +94,22 @@ window.Chat = (function () {
       if (inThread) {
         pushMsg(msg);   /* v41：滚动由 pushMsg 按「是否在底部」自行决定 */
         unread[U(cur)] = 0;
-        /* v80：会话开着时实时到达的消息也是「看见即已读」——
-           图片/视频/文件只要在会话里渲染出来就算看到，不要求点开大图。 */
-        if (!isMine && msg.id) {
-          try { Net.send({ t: 'chat:readack', ids: [String(msg.id)], with: cur }); } catch (e) { }
-        }
-        Sfx.msg();
+        /* v97：会话正开着且页面可见 = 用户正在看这条消息。
+           上面 emit 已经播过铃震、推过通知栏和角标；这里立刻按会话 key 撤掉，
+           否则通知栏那条和角标会一直挂着，直到用户切走再切回来打开会话才消 ——
+           正好违反「查看消息后通知栏提醒、软件角标提醒能够自动消除」。
+           铃震不会被 cancel 撤回，气泡也仍在眼前，提醒一点没少。 */
+        try {
+          var th = document.getElementById('thread');
+          if (document.visibilityState === 'visible' && th && th.offsetParent !== null)
+            Notifier.cancelByKey(nkey);
+        } catch (e) { }
+        /* v92：不再「渲染出来就算已读」。图片/视频/文件要等气泡真正滚进可视区
+           才发 readack，由 observeVisible()（IntersectionObserver）统一判定。 */
       }
       else if (!isMine) {
         var k = U(msg.from);
         unread[k] = (Number(unread[k]) || 0) + 1;
-        Sfx.msg();
         if (App.disguise()) App.toast(ADS.randomFeed()); else App.toast('收到新消息');
       }
       /* v79：对方刚换 UID / contacts 广播慢一拍时，消息到了但列表还没有会话框，
@@ -95,13 +117,34 @@ window.Chat = (function () {
       if (!isMine && !(allContacts || []).some(function (c) { return U(c.uid) === U(msg.from); })) {
         try { Net.send({ t: 'contacts' }); } catch (e) { }
       }
+      var peerUid = U(msg.from) === U(App.me().uid) ? U(msg.to) : U(msg.from);
+      if (peerUid) lastByUid[peerUid] = msg;
       renderList(); syncDot();
     });
     Net.on('chat:history', function (m) {
       /* v72：串台的历史包（切会话太快 / 后台补投）会渲染成空白或错会话 */
       if (cur && m.with && U(m.with) !== U(cur)) return;
       clearTimeout(histTimer); histTimer = null; histTry = 0;
-      msgs = m.list || [];
+      var incoming = m.list || [];
+      /* v95：把本会话的本地广告消息合并回历史（按 id 去重，本地优先保留） */
+      try {
+        var seen = Object.create(null);
+        incoming.forEach(function (x) { if (x) seen[String(x.id)] = 1; });
+        localMsgs.forEach(function (x) {
+          if (!x || seen[String(x.id)]) return;
+          if (U(x.from) !== U(cur) && U(x.to) !== U(cur)) return;
+          incoming.push(x); seen[String(x.id)] = 1;
+        });
+        incoming.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      } catch (e) { }
+      msgs = incoming;
+      /* v96：历史里最后一条也作为列表预览（重开 App 后未接消息仍在列表里） */
+      try {
+        var peer = U(m.with || cur);
+        var lastOne = null;
+        msgs.forEach(function (x) { if (x) lastOne = x; });
+        if (peer && lastOne) lastByUid[peer] = lastOne;
+      } catch (e) { }
       /* v82：第一条未读前画「以下为新消息」分隔线，直接滚到最新 */
       unreadDividerId = String(m.firstUnreadId || '');
       /* v72：历史包只负责整表重建，串台包已在上面拦掉 */
@@ -125,19 +168,24 @@ window.Chat = (function () {
        renderList(); syncDot();
     });
     Net.on('chat:deleted', function (m) {
+      localMsgs = localMsgs.filter(function (x) { return String(x.id) !== String(m.id); });
       msgs = msgs.filter(function (x) { return String(x.id) !== String(m.id); });
       dropMsgNodes([String(m.id)]);
     });
     Net.on('chat:deletedbatch', function (m) {
       var ids = (m.ids || []).map(String);
+      localMsgs = localMsgs.filter(function (x) { return ids.indexOf(String(x.id)) < 0; });
       msgs = msgs.filter(function (x) { return ids.indexOf(String(x.id)) < 0; });
       dropMsgNodes(ids);
     });
     /* 单向删除：服务端不会再给对方推送删除事件，这里只处理自己这边的回执 */
     Net.on('chat:threadsdeleted', function (m) {
       var uids = m.uids || [];
-      uids.forEach(function (k) { delete unread[k]; });
+      uids.forEach(function (k) { delete unread[k]; delete lastByUid[U(k)]; });
       uids.forEach(function (k) { readAt[U(k)] = Date.now(); });
+      /* v95：删会话后本地广告消息一并清掉，不许复活 */
+      var delUids = uids.map(U);
+      localMsgs = localMsgs.filter(function (x) { return delUids.indexOf(U(x.from)) < 0; });
       if (cur && uids.map(U).indexOf(U(cur)) >= 0) close();
       exitSel(); renderList(); syncDot();
     });
@@ -146,6 +194,53 @@ window.Chat = (function () {
       if (U(cur) === U(m.with)) { msgs = []; renderMsgs(); }
       renderList(); syncDot();
     });
+  }
+
+  /* v92：通知栏真实文案用的「昵称 + 内容」。多媒体只显示类型，不暴露文件名/文本。 */
+  function notifyTitle(m) {
+    var c = (contacts || []).filter(function (x) { return U(x.uid) === U(m.from); })[0]
+         || friendCache[U(m.from)] || {};
+    return String(c.nick || m.nick || '新消息');
+  }
+  function notifyText(m) {
+    var k = m.kind;
+    if (k === 'text') return String(m.text || '');
+    if (k === 'image') return '[图片]';
+    if (k === 'video') return '[视频]';
+    if (k === 'file') return '[文件]';
+    if (k === 'voice') return '[语音]';
+    if (k === 'sticker') return '[表情]';
+    if (k === 'invite') return '[打牌邀请]';
+    if (k === 'call') {
+      if (m.callMissed) return (m.callMode === 'video' ? '视频' : '语音') + '通话邀请未接听，请回拨';
+      return '[通话邀请]';
+    }
+    return '[新消息]';
+  }
+  /* v92：只有气泡真正进入可视区才算已读（图片/视频/文件也一样，不用点开大图）。
+     会话没打开、或滚到别处没看到的消息，发送方仍显示「未读」。 */
+  var __visObs = null;
+  function observeVisible() {
+    var box = document.getElementById('msgs');
+    if (!box || typeof IntersectionObserver === 'undefined') return;
+    try { if (__visObs) __visObs.disconnect(); } catch (e) { }
+    __visObs = new IntersectionObserver(function (entries) {
+      var ids = [];
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        var id = en.target && en.target.getAttribute('data-id');
+        if (!id) return;
+        var m = msgs.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!m || m.read) return;
+        if (U(m.from) === U(App.me().uid)) return;   /* 自己发的不计 */
+        if (readAck.has(String(id))) return;
+        m.read = true; readAck.add(String(id)); ids.push(String(id));
+      });
+      if (ids.length && cur) {
+        try { Net.send({ t: 'chat:readack', ids: ids, with: cur }); } catch (e) { }
+      }
+    }, { root: box, threshold: 0.35 });
+    box.querySelectorAll('.msg[data-id]').forEach(function (el) { __visObs.observe(el); });
   }
 
   function ruleText(r) {
@@ -170,7 +265,8 @@ window.Chat = (function () {
       box.innerHTML = contacts.map(function (c) {
       var n = Number(unread[U(c.uid)]) || 0;
       // 伪装模式下，列表预览一律伪装成「邀请你开局」，不做广告资讯
-      var last = App.disguise() ? ADS.inviteFor(c.uid + (c.ts || '')) : (c.lastText || '');
+      var last = Display.mode('chat') === 'ad' ? Display.ad(c.uid + (c.ts || ''))
+                 : (previewOf(lastByUid[U(c.uid)]) || c.lastText || '');
       var rm = c.room;
       var acts = '';
       if (!c.self) {
@@ -347,6 +443,8 @@ window.Chat = (function () {
     uid = U(uid);
     lastUnread = Number(unread[uid]) || 0;
     cur = uid; unread[uid] = 0; readAt[uid] = Date.now(); msgs = []; unreadDividerId = '';
+    /* v92：查看消息后，通知栏那条和软件角标自动消除（按会话精确取消） */
+    try { Notifier.cancelByKey('chat:' + U(uid)); } catch (e) { }
     clearTimeout(histTimer); histTry = 0; histFor = uid;
     syncDot();
     var c = contacts.filter(function (x) { return String(x.uid) === String(uid); })[0] || friendCache[String(uid)] || {};
@@ -461,6 +559,7 @@ window.Chat = (function () {
     wrap.innerHTML = msgHtml(m);
     bindMsgNodes(wrap);
     while (wrap.firstChild) box.appendChild(wrap.firstChild);
+    try { observeVisible(); } catch (e) { }   /* v92：新到达的气泡也要等滚进可视区 */
     paintMsgBar();
     /* 只跟随一次，不启动「进入会话」那套多轮重试，用户正在翻历史时不会被拉回 */
     if (atBottom || !userMoved) {
@@ -490,6 +589,7 @@ window.Chat = (function () {
     });
     box.innerHTML = html;
     bindMsgNodes(box);
+    try { observeVisible(); } catch (e) { }   /* v92：可视区才算已读 */
     /* v72：进入/刷新会话即把全部图片/视频/文件/语音入队缓存（不再跳过视频大文件）。
         命中本地一个网络字节都不发，外部软件扫不到缓存。 */
     try { if (window.MediaCache && MediaCache.warmChat) MediaCache.warmChat(msgs); } catch (e) { }
@@ -708,15 +808,30 @@ window.Chat = (function () {
        一律显示为「邀请你开局」卡片，通知栏和会话列表同样如此。
        这样别人拿到手机，从通知栏一路点到会话里，看到的都只是打牌邀请。
        seed 用消息 id，保证同一条消息每次渲染出的邀请文案稳定一致，不会跳变。 */
-    if (App.disguise()) {
-      try {
-        var seed = String(m.id || (m.from + m.ts));
-        return '<div class="invmsg">🎮 ' + esc(ADS.inviteFor(seed)) + '</div>' +
-          '<div class="time">' + fmt(m.ts) + '</div>';
-      } catch (e) {
-        return '<div class="invmsg">🎮 房间已开好，等你加入对局</div>' +
-          '<div class="time">' + fmt(m.ts) + '</div>';
+    /* v93：底层仍是真实消息，只在这里按「本侧会话归属 + 隐私开关」决定展示。
+       Display.refresh() 会在开关拨动时重绘，历史消息随即在真实/广告间来回切。 */
+    if (Display.mode('chat') === 'ad') {
+      var adTxt = Display.ad(m);
+      /* Q3=A：房间邀请换广告文案，但「加入房间」按钮保留、点了照常生效；
+         隐私来电则是纯广告文本、没有任何按钮、点了不跳通话。 */
+      if (m.kind === 'invite') {
+        var ag = esc(String(m.gid || ''));
+        return '<div class="invcard" data-gid="' + ag + '">' +
+          '<div class="ic">🎮</div><div class="ib"><div class="it">' + esc(adTxt) + '</div>' +
+          '<div class="id">' + esc(adTxt) + '</div></div>' +
+          '<button class="ij" data-join="' + ag + '">加入房间</button></div>';
       }
+      return '<div class="invmsg">' + esc(adTxt) + '</div>' +
+        '<div class="time">' + fmt(m.ts) + '</div>';
+    }
+    /* 真实态下的来电文字（隐私关掉后历史来电消息切回真实文案）。
+       v96：未接来电底层存真实文案，主叫视角换一句通顺的，且不带任何按钮。 */
+    if (m.kind === 'call') {
+      var ct = m.text || (m.callMode === 'video' ? '对方正在邀请视频通话' : '对方正在邀请语音通话');
+      if (m.callMissed && U(m.from) === U(App.me().uid))
+        ct = '你发起的' + (m.callMode === 'video' ? '视频' : '语音') + '通话邀请，对方未接听';
+      return '<div class="invmsg">📞 ' + esc(ct) +
+        '</div><div class="time">' + fmt(m.ts) + '</div>';
     }
     if (m.kind === 'sticker') {
       /* 与隐私空间同样的问题：m.sticker 缺失时直接取 .pack 会抛错，
@@ -777,7 +892,10 @@ window.Chat = (function () {
         '<div class="fic">' + ic + '</div>' +
         '<div class="fmid"><div class="fname">' + esc(nm) + '</div>' +
         '<div style="font-size:10px;opacity:.7">' + (ext ? ext.toUpperCase() + ' · ' : '') + size(m.size) + '</div></div>' +
-        '<a class="fdl" href="' + Net.abs(m.url) + '" target="_blank" rel="noopener" download="' + esc(nm) + '">⬇</a></div>';
+        /* v99 Q5=A：原来是裸 <a download target=_blank>，APK 的 WebView 没有下载监听，
+           点了经常毫无反应、或存到不明位置文件管理器找不到。改成和图片/视频一样的
+           data-save 通道 → saveToDevice → 原生 saveCached（Downloads + MediaScanner 立即可见）。 */
+        '<span class="fdl" data-save="' + Net.abs(m.url) + '" data-name="' + esc(nm) + '" title="保存到手机">⬇</span></div>';
     }
     return esc(m.text || '');
   }
@@ -1338,6 +1456,46 @@ window.Chat = (function () {
     /* 伪装开关切换后，同步刷新输入框提示（「说点什么…」会暴露在聊天） */
     __syncDisguise: function () {
       var el = document.getElementById('c-input');
-      if (el) el.setAttribute('data-ph', App.disguise() ? '邀请好友开局…' : '说点什么…');
+      if (el) el.setAttribute('data-ph', Display.mode('chat') === 'ad' ? '邀请好友开局…' : '说点什么…');
+    },
+    /* v93：隐私开关拨动时重绘列表 + 当前会话，历史消息跟着切真实/广告 */
+    __refresh: function () {
+      try { renderList(); } catch (e) { }
+      try { renderMsgs(); } catch (e) { }
+      try { this.__syncDisguise(); } catch (e) { }
+    },
+    /* v93：隐私来电在本地会话里落一条【真实对象】，渲染时由 Display 决定显示广告。
+       不落库、不回显给对方；隐私关掉后这条会自然切回真实文案。 */
+    /* v96：隐私来电注入的临时广告消息，超时后让位给服务端落库的持久未接消息 */
+    __dropLocal: function (callKey) {
+      try {
+        var tag = 'pcall:' + String(callKey);
+        localMsgs = localMsgs.filter(function (x) { return String(x.id) !== tag; });
+        msgs = msgs.filter(function (x) { return String(x.id) !== tag; });
+        renderMsgs(); renderList();
+      } catch (e) { }
+    },
+    __injectLocal: function (m) {
+      try {
+        m.__local = true;
+        localMsgs.push(m);
+        if (localMsgs.length > 200) localMsgs = localMsgs.slice(-100);
+        /* 只往当前打开的会话里塞，别污染别的会话数组 */
+        if (cur && (U(m.from) === U(cur) || U(m.to) === U(cur))) { msgs.push(m); renderMsgs(); }
+        renderList();
+      } catch (e) { }
+    },
+    __expireLocal: function (callKey) {
+      try {
+        function hit(x) {
+          if (!x) return;
+          /* v95：隐私来电注入的消息 callId 是服务端 id，超时事件带的是 callKey，
+             以前只比 callId 永远匹配不上 → 超时后气泡不置灰。两个都认。 */
+          if (String(x.callId) === String(callKey) ||
+              String(x.id) === 'pcall:' + String(callKey)) x.callExpired = true;
+        }
+        msgs.forEach(hit); localMsgs.forEach(hit);
+        renderMsgs();
+      } catch (e) { }
     } };
 })();

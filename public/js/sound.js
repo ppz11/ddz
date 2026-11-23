@@ -71,8 +71,12 @@ window.Sfx = (function () {
   function toForeground() {
     if (!hidden) return;
     hidden = false;
-    /* 只解锁音频上下文，不自动恢复 BGM、不自动续播语音 */
     if (ctx && ctx.resume) { try { ctx.resume(); } catch (e) { } }
+    /* v99 Q4=A：打牌中途切后台会 stopBgm()，回到前台且这局还在打就续播。
+       语音播报仍不补播（clearPendingSay 已清），只恢复音乐。 */
+    /* 用 bgmAllowed 而不是 wasPlaying：无音频设备的环境里 bgmSrc 可能压根没建起来，
+       但「仍在牌局 + 开关都开着」就该恢复，不能因为 wasPlaying=false 永远静音。 */
+    if (bgmOn && bgmAllowed) { resumeQuiet = false; startBgm(); }
   }
   function watchVisibility() {
     var fire = function () {
@@ -90,8 +94,10 @@ window.Sfx = (function () {
     document.addEventListener('resume', toForeground, false);
   }
   if (document.addEventListener) watchVisibility();
-  function tone(freq, dur, type, vol, slideTo, delay) {
-    if (!on || hidden || resumeQuiet) return;
+  function tone(freq, dur, type, vol, slideTo, delay, force) {
+    /* v92：force=true 时绕开「音效」总开关 —— 来电铃震只听「来电铃声/震动」，
+       关掉音效不该把来电也弄哑（用户上一轮明确「音效只管界面音」）。 */
+    if ((!on && !force) || hidden || resumeQuiet) return;
     var c = ac(); if (!c) return;
     var t0 = c.currentTime + (delay || 0);
     var o = c.createOscillator(), g = c.createGain();
@@ -711,6 +717,8 @@ window.Sfx = (function () {
     tick: function () { tone(1400, 0.04, 'square', 0.07); },
     click: function () { tone(600, 0.05, 'triangle', 0.1); },
     alarm: function () { tone(880, 0.1, 'square', 0.12); tone(660, 0.14, 'square', 0.12, null, 0.12); },
+    /* v92：来电专用，不受「音效」开关约束 */
+    alarmForce: function () { tone(880, 0.1, 'square', 0.12, null, 0, true); tone(660, 0.14, 'square', 0.12, null, 0.12, true); },
     /* 供原生调用：App 真正退到后台时立刻静音（比 visibilitychange 可靠得多） */
     pause: function () { toBackground(); },
     resume: function () { toForeground(); }

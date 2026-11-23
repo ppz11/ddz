@@ -50,15 +50,28 @@ window.App = (function () {
      而 face-on 又把文字角标隐藏了 —— 截图里「一排暗色空框」就是这么来的。
      改成取字节 → 带 image/png 的 Blob → blob: 同源 URL，和表情同一条已验证链路。
      加载失败一律退回默认文字牌面，绝不留下无字无图的空牌。 */
-  var FACE_OBJ = null, FACE_KEY = '', FACE_FAIL = false;
+  var FACE_OBJ = null, FACE_KEY = '', FACE_FAIL = false,
+      FACE_FAIL_KEY = '', FACE_FAIL_UNTIL = 0;
   function resolveFace(raw, ver) {
     if (!raw) {
+      /* v87：v86 漏了「没有自定义牌面」这条分支 —— 每 20 秒轮询都会
+         Game.setFace(null) → commitFace() → render()+renderHand() 整桌重绘。
+         实测连调 5 次 syncCustom：setFace 5 次、#hand 新增 187 个节点。
+         已经是默认牌面就什么都不做。 */
+      if (FACE_OBJ === null && FACE_KEY === '' && !FACE_FAIL) return;
+      if (FACE_OBJ) { try { URL.revokeObjectURL(FACE_OBJ); } catch (e) { } }
       FACE_OBJ = null; FACE_KEY = ''; FACE_FAIL = false;
+      FACE_FAIL_KEY = ''; FACE_FAIL_UNTIL = 0;
       try { Game.setFace(null, ver); } catch (e) { }
       return;
     }
     var key = raw + '@' + ver;
-    if (FACE_KEY === key && FACE_OBJ) { try { Game.setFace(FACE_OBJ, ver); } catch (e) { } return; }
+    /* v86：20 秒轮询命中同一版本时什么都不做。 */
+    if (FACE_KEY === key && FACE_OBJ) return;
+    /* v87：冷却只对「失败的那一版」生效，不能按时间一刀切。
+       v86 写成无条件 return，房主重新上传（url 或 ver 变了）后的 30 秒内
+       新牌面会被吞掉，且失败提示已弹过不再提示 → 表现为「改了不生效」。 */
+    if (FACE_FAIL && key === FACE_FAIL_KEY && Date.now() < FACE_FAIL_UNTIL) return;
     fetch(raw, { credentials: 'omit', cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
       .then(function (b) {
@@ -66,9 +79,11 @@ window.App = (function () {
         var obj = URL.createObjectURL(img);
         try { if (FACE_OBJ) URL.revokeObjectURL(FACE_OBJ); } catch (e) { }
         FACE_OBJ = obj; FACE_KEY = key; FACE_FAIL = false;
+        FACE_FAIL_KEY = ''; FACE_FAIL_UNTIL = 0;
         try { Game.setFace(obj, ver); } catch (e) { }
       })['catch'](function (e) {
-        FACE_FAIL = true; FACE_KEY = '';
+        FACE_FAIL = true; FACE_KEY = ''; FACE_FAIL_KEY = key;
+        FACE_FAIL_UNTIL = Date.now() + 30000;
         try { console.warn('[face] load fail', e); } catch (e2) { }
         try { Game.setFace(null, ver); } catch (e2) { }
         try { toast('自定义牌面加载失败，已暂时恢复默认牌面'); } catch (e2) { }
@@ -371,7 +386,21 @@ window.App = (function () {
       el.onerror = function () {
         if (isVideo && v.__retryVideo) { v.__retryVideo(); return; }
         var m = v.querySelector('#vmsg');
-        if (m) m.textContent = note || '\u65e0\u6cd5\u9884\u89c8\u8be5\u6587\u4ef6';
+        if (!m) return;
+        /* v99：把「为什么播不了」讲清楚，而不是一句笼统的「无法预览」。
+           MEDIA_ERR_SRC_NOT_SUPPORTED(4) 多半是 H.264/HEVC/WebM 编码或容器不被
+           本机 WebView 支持；2 是网络中断；3 是解码失败。 */
+        var why = '';
+        try {
+          var c = el.error && el.error.code;
+          if (c === 4) why = '此视频编码/格式本机浏览器不支持（常见于 H.264、HEVC）';
+          else if (c === 2) why = '加载中断（网络或服务器中断）';
+          else if (c === 3) why = '解码失败（文件可能损坏）';
+          else if (c === 1) why = '加载被中止';
+        } catch (e) { }
+        m.textContent = note || (why ? why + '；可点「⬇ 保存到手机」用系统播放器打开'
+                                      : '无法预览该文件，可点「⬇ 保存到手机」下载后查看');
+        m.style.color = '#ffd28a';
       };
       mediaEl = el;
       try { stage.appendChild(el); } catch (e) { v.insertBefore(el, v.querySelector('.vbar')); }
@@ -439,7 +468,14 @@ window.App = (function () {
         if (closed) return;                       /* v65：已关闭就不再回源 */
         if (triedBlob) {
           var m = v.querySelector('#vmsg');
-          if (m) m.textContent = '\u65e0\u6cd5\u64ad\u653e\u8be5\u89c6\u9891\uff0c\u53ef\u7528\u300c\u4fdd\u5b58\u5230\u624b\u673a\u300d\u4e0b\u8f7d\u540e\u67e5\u770b';
+          /* v99：直链 + 整包 blob 都试过仍失败 → 明确是编码问题，给可操作出口 */
+          if (m) {
+            m.textContent = '已尝试直连和缓存两种方式，本机 WebView 仍不支持该视频编码。' +
+              '请点「⬇ 保存到手机」，再用系统播放器/相册打开（系统播放器支持的格式更多）。';
+            m.style.color = '#ffd28a';
+          }
+          var sb = v.querySelector('[data-a=save]');
+          if (sb) { sb.style.color = '#ffe08a'; sb.style.fontWeight = '700'; }
           return;
         }
         triedBlob = true;
@@ -737,9 +773,13 @@ window.App = (function () {
     Orient.portrait();
     if (settings.voice) Sfx.setVoice(true);
     Sfx.setBgm(!!settings.bgm);   /* v76：不再直接 startBgm，交给 setBgm + setBgmAllowed 判定 */
-    /* v74：进 App 立即拉一次全局资源，之后每 20 秒兜底同步 */
-    setTimeout(syncCustom, 900);
-    setInterval(syncCustom, 20000);
+    /* v74：进 App 立即拉一次全局资源，之后每 20 秒兜底同步。
+       v86：重复 enterApp 不再叠加定时器，否则轮询翻倍。
+       v87：首拉也放进 guard，避免重复 enterApp 多一次立即同步。 */
+    if (!window.__ddzCustomTimer) {
+      window.__ddzCustomTimer = setInterval(syncCustom, 20000);
+      setTimeout(syncCustom, 900);
+    }
     document.getElementById('login').classList.add('hidden');
     document.getElementById('main').classList.remove('hidden');
     var sv = JSON.parse(localStorage.getItem('ddz_auth') || '{}');
@@ -850,7 +890,11 @@ window.App = (function () {
     document.getElementById('btn-create').onclick = function () {
       Sfx.click(); syncCreateUI(); go('create');
     };
-    document.getElementById('btn-join').onclick = joinRoom;
+    /* v98 真 bug 修复：onclick 直接赋 joinRoom 会把 PointerEvent 当成第一个
+       参数 gid 传进去 —— 于是输入框里填的房间号被忽略，发的永远是
+       gid="[object PointerEvent]"，空输入也不再提示「请输入房间号」。
+       此前几轮只验过 App.joinRoom('123456') 直接调用，没真点过按钮。 */
+    document.getElementById('btn-join').onclick = function () { joinRoom(); };
     /* v36：竖屏按钮已移除，牌桌恒定横屏 */
   }
 
@@ -950,7 +994,10 @@ window.App = (function () {
   }
 
   function joinRoom(gid) {
-    var v = gid || document.getElementById('join-input').value.trim();
+    /* 防御：任何非字符串（事件对象 / 数字 / 对象）都不能当房间号 */
+    var el = document.getElementById('join-input');
+    var v = (typeof gid === 'string' && gid) ? String(gid).trim()
+          : (el && el.value ? String(el.value).trim() : '');
     if (!v) return toast('请输入房间号');
     Game.reset(); Net.send({ t: 'room:join', gid: String(v) });
   }
@@ -1120,7 +1167,26 @@ window.App = (function () {
       });
     };
   }
+  /* v86：高频 game/room 推送只做「是否要切空牌桌/牌桌」的轻量判断，
+     不再走完整 go()（它会改屏幕方向、发 room:resume、重绘空态头像）。 */
+  var playShellShown = null;
+  function syncPlayShell() {
+    var inGame = false;
+    try { inGame = !!(Game.gid && (Game.state || Game.room)); } catch (e) { }
+    if (playShellShown === inGame) return;
+    playShellShown = inGame;
+    try { showPlayShell(); } catch (e) { }
+  }
+  function focusPlay() {
+    if (page === 'play') { syncPlayShell(); return; }
+    go('play');
+  }
   function go(p) {
+    /* v86：记录切页前所在页面。room:resume 只能在「真的从别的页面切进来」时发，
+       否则 Net.on('game')/Net.on('room') 每次推送都调 go('play')，
+       服务端再 pushGame/pushRoom 回来 → 无限回环（实测 3.3 万条/秒），
+       整页狂闪、按钮被反复重建点不动、牌面出现横向撕裂条。 */
+    var prevPage = page;
     page = p;
     /* v72：聊天/我的/大厅不再显示空顶栏，去掉顶部那片空白 */
     try { var mn = document.getElementById('main'); if (mn) mn.classList.toggle('no-topbar', p !== 'play'); } catch (e) { }
@@ -1140,11 +1206,13 @@ window.App = (function () {
     /* v65：创建页不再拉在线列表 */
     // 对战页：真的在打牌时显示牌桌，否则显示「空牌桌 + 开局入口」（仍然是对战页的样子）
     if (p === 'play') {
-      showPlayShell(); paintPlayEmptyMe();
-      /* v84：进对战界面 = 回到前台，取消房间 10 分钟计时并自动回房 */
-      try { Net.send({ t: 'room:active' }); } catch (e) { }
-      try { Net.send({ t: 'room:resume' }); } catch (e) { }
-    } else {
+      playShellShown = null; syncPlayShell(); paintPlayEmptyMe();
+      if (prevPage !== 'play') {
+        /* v84：进对战界面 = 回到前台，取消房间 10 分钟计时并自动回房 */
+        try { Net.send({ t: 'room:active' }); } catch (e) { }
+        try { Net.send({ t: 'room:resume' }); } catch (e) { }
+      }
+    } else if (prevPage === 'play') {
       /* v84：切到大厅/聊天/我的界面 = 退出前台，房间开始计时 */
       try { Net.send({ t: 'room:away' }); } catch (e) { }
     }
@@ -1153,16 +1221,33 @@ window.App = (function () {
     try { Orient.updateOrientBtn(); } catch (e) { }
     // 背景音乐跟场景走：牌桌用节奏更强的曲子
     try { Sfx.setScene(p === 'play' ? 'table' : 'hall'); } catch (e) { }
-    /* v77：背景音乐只在「对战/打牌(play)」界面播；
-       大厅/聊天/我的/好友空间一律不播。音效开关管这几个页面的界面音，
-       两个开关互不干扰：关音效不影响打牌音乐，关背景音乐不影响大厅音效。 */
-    try { Sfx.setBgmAllowed(p === 'play'); } catch (e) { }
+    /* v99 Q4=A：进对战页不再直接播 BGM。
+       等待 / 建房 / 邀请 / 补机器人阶段不播，真正发牌进「叫分 / 加倍 / 出牌」
+       才由 Game.onGame 的 phase 调 App.setBgmPhase 打开；离开牌桌（大厅/聊天/我的/好友空间）
+       一律停。音效与背景音乐两个开关仍互不干扰。 */
+    try { if (p !== 'play') Sfx.setBgmAllowed(false); } catch (e) { }
   }
-  /* v84：软件切后台 / 回前台也要上报，否则后台挂着房间永不计时 */
+  /* v99 Q4=A：牌局阶段驱动背景音乐。
+     bid/double/play = 已经发牌开打 → 播；wait（等待/建房/邀请）、over（结算/剩牌）
+     以及不在对战页 = 停。结算弹框出现时 Game 会显式传 'over'。 */
+  var bgmPhase = 'none';
+  function setBgmPhase(ph) {
+    bgmPhase = String(ph || 'none');
+    var playing = (bgmPhase === 'bid' || bgmPhase === 'double' || bgmPhase === 'play');
+    try { Sfx.setBgmAllowed(playing && page === 'play'); } catch (e) { }
+  }
+  /* v84：软件切后台 / 回前台也要上报，否则后台挂着房间永不计时。
+     v88：回前台只发 room:active 是不够的 —— 后台这 10 分钟里房间可能
+     已经被清扫器解散、也可能别人已经开局，active 找不到房间时服务端
+     不回任何东西，界面就一直停在旧牌桌。补一次 resume：房间在就回
+     完整状态，房间不在服务端回 room:gone，由下面统一清理。 */
   document.addEventListener('visibilitychange', function () {
     try {
       if (document.hidden) Net.send({ t: 'room:away' });
-      else if (page === 'play') Net.send({ t: 'room:active' });
+      else if (page === 'play') {
+        Net.send({ t: 'room:active' });
+        Net.send({ t: 'room:resume' });
+      }
     } catch (e) { }
   });
 
@@ -1354,13 +1439,36 @@ window.App = (function () {
     settings.disguise = !!v;
     settings.disguiseByUser = !!v;
     saveSettings();
+    /* v93：拨动开关立刻重绘全部会话 —— 历史消息在 真实 / 广告 之间来回切 */
+    try { Display.refresh(); } catch (e) { }
+  }
+  /* v93 Q3=A：好友空间来消息在「我的」tab 亮红点，点进好友空间自动消失 */
+  function setMeDot(on) {
+    var d = document.getElementById('me-dot');
+    if (!d) return;
+    if (on) d.classList.remove('hidden');
+    else { d.textContent = '0'; d.classList.add('hidden'); }
   }
 
   /* ---------- 收到邀请 ---------- */
   function onInvited(m) {
     var from = m.by || {};
-    var m2 = modal('<h3>邀请你一起玩</h3><p><b style="color:var(--gold)">' + esc(from.nick || '玩家') +
-      '</b> 邀请你加入房间<br>房间号 <b style="color:var(--gold);letter-spacing:3px">' + (m.gid || '') + '</b></p>' +
+    var p = Display.place(m.fromPid || (m.by && m.by.pid));
+    /* v93：好友空间的房间邀请只走「通知栏一条广告 + 好友空间会话内卡片」，
+       绝不弹全屏窗（会话里的卡片由服务端 sendInviteCard 落库并渲染）。 */
+    if (p === 'secret') {
+      /* v93：通知栏那「一条」广告由 sendInviteCard 落库后的 secret:msg 负责推送，
+         这里不再重复发第二条，保证「只显示一条营销广告」。 */
+      try { setMeDot(true); } catch (e) { }
+      return;
+    }
+    /* Q3=A：聊天开隐私 → 文案换广告，但「立即加入」按钮保留、点了照常生效 */
+    var adMode = Display.mode(p) === 'ad';
+    var h3 = adMode ? Display.ad('ih:' + (m.gid || '')) : '邀请你一起玩';
+    var body = adMode ? Display.ad('ib:' + (m.gid || ''))
+      : ('<b style="color:var(--gold)">' + esc(from.nick || '玩家') +
+         '</b> 邀请你加入房间<br>房间号 <b style="color:var(--gold);letter-spacing:3px">' + (m.gid || '') + '</b>');
+    var m2 = modal('<h3>' + esc(h3) + '</h3><p>' + body + '</p>' +
       '<div class="row"><button class="btn ghost" data-a="0">稍后</button><button class="btn jade" data-a="1">立即加入</button></div>');
     m2.el.querySelectorAll('button').forEach(function (b) {
       b.onclick = function () { m2.close(); if (b.dataset.a === '1') joinRoom(m.gid); };
@@ -1403,11 +1511,50 @@ window.App = (function () {
         if (pg && !pg.classList.contains('hidden') && window.Chat && Chat.renderList) Chat.renderList();
       } catch (e) { }
     });
-    Net.on('room', function (m) { Game.onRoom(m); if (m.you !== undefined) go('play'); });
-    Net.on('game', function (m) { Game.onGame(m); go('play'); });
+    Net.on('room', function (m) { Game.onRoom(m); if (m.you !== undefined) focusPlay(); });
+    Net.on('game', function (m) { Game.onGame(m); focusPlay(); });
+
+    /* v88：服务端 room:resume 找不到保留房间时会回 room:gone，但前端
+       从 v83 起就完全没监听这个事件 —— Game.gid / myRoom 一直留着旧房间号，
+       对战页永远显示一个已经不存在的「等待中」牌桌，点开始游戏 / 补机器人 /
+       邀请好友全都只弹「房间不存在」，用户必须杀进程重开才能重新建房。
+       （已用真浏览器复现：解散后 Game.gid 仍是 '150614'，空牌桌 hidden=true。）
+       另外「本人点过离开房间、但房里还有别人」时 resume 同样回 gone，
+       按需求这时也不该被自动拉回房间 —— 统一回空牌桌即可。 */
+    var lastByeAt = 0, lastGoneToast = 0;
+    function clearGoneRoom(silent) {
+      try { Game.reset(); } catch (e) { }
+      /* v89：结算后满 10 分钟房间被解散时，剩牌展示(#rest-view)和结算框
+         (#page-play .result)还盖在屏幕上，用户点不到「重新创建房间」。
+         直接移除 DOM，不要走 showRest 的 close() —— 它的 done 回调会
+         再弹一次结算框。Game.reset() 已把 over 置回 false，下一局照常弹。 */
+      try {
+        var rv = document.getElementById('rest-view'); if (rv) rv.remove();
+        document.querySelectorAll('#page-play .result').forEach(function (x) { x.remove(); });
+      } catch (e) { }
+      playShellShown = null;
+      try {
+        var t = document.getElementById('rule-tip'); if (t) t.classList.add('hidden');
+      } catch (e) { }
+      if (page === 'play') { try { syncPlayShell(); } catch (e) { } }
+      var now = Date.now();
+      if (!silent && now - lastGoneToast > 1500) {
+        lastGoneToast = now;
+        toast('房间已解散，可重新创建或输入房间号加入');
+      }
+    }
+    Net.on('room:gone', function () {
+      /* 刚主动点过「离开房间」→ 静默回空牌桌，别误报「已解散」 */
+      clearGoneRoom(Date.now() - lastByeAt < 5000);
+    });
     /* 牌桌短语音：对方按住说话时，我的麦克风按钮上出现声波提示 */
     Net.on('table:speaking', function (m) { try { Game.onSpeaking(m); } catch (e) { } });
-    Net.on('err', function (m) { toast(m.msg || '出错了'); });
+    Net.on('err', function (m) {
+      toast(m.msg || '出错了');
+      /* v88 兜底：旧卡片 / 旧按钮点到已解散的房间时，顺手把牌桌清回空态，
+         不用等用户切页再切回来。原错误 toast 已经弹了，这里静默清理。 */
+      if (page === 'play' && /房间不存在|房间已解散/.test(String(m.msg || ''))) clearGoneRoom(true);
+    });
     Net.on('toast', function (m) { toast(m.msg); });
     Net.on('matching', function () { });
     Net.on('invite', onInvited);
@@ -1415,7 +1562,7 @@ window.App = (function () {
     Net.on('room:left', function (m) {
       /* v83：自己点了「离开房间」→ 回大厅并清掉牌桌；
          之后每次进对战界面都不会再被自动拉回这个等待房间。 */
-      if (m.bye) { try { Game.reset(); } catch (e) {} go('home'); return; }
+      if (m.bye) { lastByeAt = Date.now(); try { Game.reset(); } catch (e) {} go('home'); return; }
       /* v83：别人暂时离线 / 主动离开，房间仍在 → 只提示，不把我的牌桌踢回大厅 */
       if (m.temporary) { toast('有玩家离开，房间仍为你保留'); return; }
       toast('对手离开了房间');
@@ -1427,11 +1574,17 @@ window.App = (function () {
       loadHistory();
     });
     Net.on('presence', function (m) {
-      Notifier.notifyIfHidden('presence:' + (m.ts || Date.now()));
+      /* v93：上下线已由服务端按【接收方会话归属】落一条消息，
+         通知栏 / 气泡 / 列表预览由 Display 三态自动决定，这里不再重复推广告。 */
       // 有人上下线 → 立刻重新拉一次联系人，保证列表与会话里的在线状态一致
       Net.send({ t: 'contacts' });
     });
-    Net.on('secret:invited', function (m) { Notifier.notifyIfHidden('invite:' + (m.rid || Date.now())); });
+    Net.on('secret:invited', function (m) {
+      /* v93：加好友邀请同样及时提醒（前台也发），内容按归属走广告 */
+      try { setMeDot(true); } catch (e) { }
+      try { Display.notify('invite:' + (m.rid || Date.now()), 'invite:' + (m.rid || Date.now()),
+              '好友邀请', '有人邀请你加好友', 'secret'); } catch (e) { }
+    });
     Net.on('history', function (m) { hist = (m.list || []).filter(function (g) { return g && g.rule !== 'let46'; }); renderHistory(); });
   }
 
@@ -1495,8 +1648,9 @@ window.App = (function () {
     firstTipOf: firstTipOf,
     invitePlay: invitePlay,
     joinRoom: joinRoom,
-    updateChatDot: updateChatDot,
+    updateChatDot: updateChatDot, setMeDot: setMeDot,
     syncCustom: syncCustom, applyCustom: applyCustom,   /* v74 自检钩子 + 外部手动同步 */
+    setBgmPhase: setBgmPhase, bgmPhase: function () { return bgmPhase; },
     loginWithToken: function (tok) {
       var r0 = Net.api('/api/login', { token: tok });
       var afterFn = window.__ddzAfterLogin;

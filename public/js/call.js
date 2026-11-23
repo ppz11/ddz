@@ -15,16 +15,33 @@ window.Call = (function () {
      「一个 WiFi、一个 4G」这种跨网络场景也能连通（媒体流经服务器转发）。 */
   var ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
   var hasRelay = false, relayed = false, iceDiag = '';
-  function loadIce() {
-    try {
-      Net.api('/api/ice').then(function (r) {
-        if (r && r.ok && r.iceServers && r.iceServers.length) {
-          ICE = r.iceServers;
-          hasRelay = !!r.relay;
-          iceDiag = r.hint || (hasRelay ? '' : '服务器未配置 TURN 中继');
-        }
-      }).catch(function () { iceDiag = '无法读取 /api/ice，服务端可能未更新'; });
-    } catch (e) { }
+  var icePromise = null, iceLoadedAt = 0;
+  function loadIce(force) {
+    if (icePromise && !force) return icePromise;
+    iceLoadedAt = Date.now();
+    icePromise = Net.api('/api/ice').then(function (r) {
+      if (r && r.ok && r.iceServers && r.iceServers.length) {
+        ICE = r.iceServers;
+        hasRelay = !!r.relay;
+        iceDiag = r.hint || (hasRelay ? '' : '服务器未配置 TURN 中继');
+      }
+      return r;
+    })['catch'](function () {
+      iceDiag = '无法读取 /api/ice，服务端可能未更新';
+      return null;
+    });
+    return icePromise;
+  }
+  /* v100：管理员在服务器上部署/开启 TURN 后，已经开着 App（或前台服务保活）
+     的用户不必杀进程重开 —— 每次发起 / 收到 / 接听通话都刷新一次 ICE；
+     30 秒内不重复请求。setupRtc 会等这次刷新完成再建 RTCPeerConnection，
+     保证用的是最新的 turn: 地址与临时凭证。 */
+  function refreshIce() {
+    /* v100：不做 TTL 缓存。管理员刚在服务器部署完 TURN、用户紧接着打电话，
+       30 秒 TTL 会让它继续用启动时那份旧 STUN 配置 —— 「开启了却没生效」。
+       一次 /api/ice 只是个极小的 JSON GET，每通电话多拉两三次可忽略，
+       换来的是「只要服务器开了，下一通电话就一定用上」。 */
+    return loadIce(true);
   }
 
   /* 为什么不能视频：要么没有接口，要么不是安全环境（App 走 http 时浏览器禁用摄像头） */
@@ -45,21 +62,70 @@ window.Call = (function () {
 
   function init() {
     loadIce();                       // 启动时拉取 TURN 配置（跨网络通话的关键）
-    Net.on('call:invite', function (m) {
-      /* 对方不在好友空间：不弹通话窗，只在通知栏留一条营销广告 */
-      if (m && m.silentAd) {
-        try { Notifier.notifyIfHidden('ad:call' + (m.from && m.from.uid || '') + Date.now()); } catch (e) { }
-        return;
-      }
-      onInvite(m);
+    /* v90：服务端只给「会话在聊天界面」的接收方推 call:invite；
+       会话已迁好友空间的一方根本收不到这个事件 —— 不弹窗、不响铃、不震动。 */
+    Net.on('call:invite', function (m) { onInvite(m); });
+    /* v92：聊天界面来电 20 秒未接 → 服务端推超时：接收方清掉来电通知、
+       改成「未接听请回拨」；主叫提示对方未接听。主叫不再自己计 30 秒。 */
+    Net.on('call:timeout', function (m) {
+      stopRing();
+      try { closeIncoming(); } catch (e) { }
+      /* v96：未接消息改由【服务端落库】并走 chat 统一通道 —— 通知栏、角标、
+         聊天 tab 红点、会话未读四处一次性齐全，文案由 Display 按隐私开关决定。
+         这里只做两件事：撤掉「来电中」那条通知（随后服务端的新消息会补一条
+         同 key 的未接通知）、清掉隐私来电时注入的临时广告消息，避免重复。 */
+      try { Notifier.cancelByKey(nkey || callKey); } catch (e) { }
+      try { Chat.__dropLocal(callKey); } catch (e) { }
+      try { Chat.__expireLocal(callKey); } catch (e) { }
+      state = 'idle'; peer = null;
     });
-    Net.on('call:secretfallback', function (m) {
-      App.toast((m && m.msg) || '对方当前不在好友空间，已改发一条营销通知');
+    /* v92：主叫侧 20 秒超时提示（服务端统一计时，前端不再自计 30 秒） */
+    Net.on('call:missed', function () {
+      /* v93：主叫侧文案按【主叫自己这侧】会话归属判定 */
+      App.toast(Display.mode(callerPlace) === 'ad' ? Display.ad('cmiss:' + Date.now()) : '对方未接听');
+      try { hangup(false); } catch (e) { }
+    });
+    Net.on('call:cleared', function () {
+      /* 对方接听/拒绝/主叫提前挂断时（服务端也会转给主叫），双方都撤通知栏。
+         v95 真 bug 修复：主叫挂断 → 接收方只收到 cleared（外加 hangup），
+         以前这里既不关全屏来电弹窗、也不把 state 复位，弹窗会一直挂在屏幕上，
+         隐私态下 state 卡在 incoming 直到 20 秒超时，期间所有新来电都被误判 busy。
+         state==='incoming'（被叫侧）才收尾；state==='ringing'（主叫侧，接听时
+         也会收到 cleared）只撤通知，绝不能 cleanup，否则会把刚接通的通话关掉。 */
+      stopRing();
+      try { Notifier.cancelByKey(nkey || callKey); } catch (e) { }
+      if (state === 'incoming') {
+        try { closeIncoming(); } catch (e) { }
+        /* v97：隐私态来电在会话里注入过一条不落库的临时广告消息。
+           主叫提前取消走 cleared（不走 timeout），以前没清它，就会和
+           服务端新落库的未接消息并排出现两条；关掉隐私后那条还会显示成
+           「对方正在邀请通话」且没置灰。两条都清掉 / 置灰。 */
+        try { Chat.__dropLocal(callKey); } catch (e) { }
+        try { Chat.__expireLocal(callKey); } catch (e) { }
+        state = 'idle'; peer = null;
+      }
+    });
+    /* v90：好友空间来电 20 秒没人接听 → 服务端挂断并给主叫这句提醒 */
+    Net.on('call:secret-timeout', function (m) {
+      /* 好友空间会话内真实；聊天开隐私走广告；拨打弹窗已在 start() 里保持真实 */
+      App.toast(Display.mode(callerPlace) === 'ad'
+        ? Display.ad('ctimeout:' + Date.now())
+        : ((m && m.msg) || '已发送语音通话和视频通话邀请，请等待对方回拨'));
+      try { hangup(true); } catch (e) { }
     });
     Net.on('call:accept', function (m) { onAccept(m); });
-    Net.on('call:reject', function (m) { stopRing(); App.toast('对方拒绝了通话'); hangup(true); });
+    Net.on('call:reject', function (m) {
+      stopRing();
+      App.toast(Display.mode(callerPlace) === 'ad' ? Display.ad('creject:' + Date.now()) : '对方拒绝了通话');
+      hangup(true);
+    });
     Net.on('call:busy', function () { App.toast('对方正在通话中'); hangup(true); });
-    Net.on('call:hangup', function (m) { stopRing(); App.toast('通话已结束'); hangup(true); });
+    Net.on('call:hangup', function (m) {
+      stopRing();
+      /* v95：没接通就被主叫取消时，接收方不该弹「通话已结束」（根本没通过话） */
+      if (state === 'active') App.toast('通话已结束');
+      hangup(true);
+    });
     Net.on('call:offline', function () { App.toast('对方当前离线，无法通话'); cleanup(); });
     Net.on('call:signal', function (m) { onSignal(m); });
     Net.on('call:ptt', function (m) { playPtt(m); });
@@ -69,18 +135,24 @@ window.Call = (function () {
   /* extra：{pid, nick, avatar} —— 好友空间按「人」呼叫时用 */
   function start(uid, m, extra) {
     if (state !== 'idle') return App.toast('正在通话中');
+    try { refreshIce(); } catch (e) { }   /* v100：拿最新的 TURN 配置 */
     mode = (m === 'video' && rtcOk()) ? 'video' : 'audio';
     if (m === 'video' && !rtcOk()) App.toast('当前环境不支持视频，已切换为语音通话');
     peer = uid || ''; useRtc = rtcOk();
     peerInfo = extra || null;
     state = 'ringing';
-    Net.send({ t: 'call:invite', to: uid, pid: extra && extra.pid, mode: mode, fromSecret: !!(extra && extra.fromSecret) });
+    callKey = 'call:' + String(uid || '') + ':' + Date.now();
+    nkey = 'chat:' + String(uid || '');
+    /* v93：拨打等待弹窗一律真实（不走 Display）；但挂断/拒绝/超时之后
+       落进会话的文案按主叫自己这侧会话归属判定。 */
+    callerPlace = (extra && extra.fromSecret) ? 'secret' : 'chat';
+    Net.send({ t: 'call:invite', to: uid, pid: extra && extra.pid, mode: mode,
+               fromSecret: !!(extra && extra.fromSecret), callKey: callKey });
     var c = (extra && extra.nick) ? { nick: extra.nick, avatar: extra.avatar } : contactOf(uid);
     openUI(c, '正在呼叫…');
     Sfx.alarm();
-    setTimeout(function () {
-      if (state === 'ringing') { App.toast('对方未接听'); hangup(false); }
-    }, 30000);
+    /* v92：不再前端 30 秒自计。聊天界面 20 秒 / 好友空间 20 秒都由服务端定时器统一挂断，
+       好友空间超时由 call:secret-timeout 收尾，聊天界面由 call:timeout 收尾。 */
   }
 
   function contactOf(uid) {
@@ -93,24 +165,47 @@ window.Call = (function () {
 
   /* ---------------- 来电 ---------------- */
   function onInvite(m) {
+    try { refreshIce(); } catch (e) { }   /* v100：来电侧也要拿最新的 TURN */
     if (state !== 'idle') { Net.send({ t: 'call:busy', to: m.from.uid }); return; }
     peer = m.from.uid;
     peerInfo = null;
     mode = (m.mode === 'video' && rtcOk()) ? 'video' : 'audio';
     useRtc = rtcOk();
     state = 'incoming';
-    ring();
-    /* 退到后台时也要能知道有人来电：通知栏同样只推营销广告，
-       不出现「XX 邀请你视频通话」这种会暴露的内容。 */
-    try { Notifier.notifyIfHidden('call:' + (m.from && m.from.uid || '') + (m.ts || Date.now())); } catch (e) { }
+    callKey = String(m.callKey || ('call:' + peer + ':' + Date.now()));
+    nkey = 'chat:' + String(peer);
+    /* v93 Q1=A：聊天界面开了隐私 → 完全看不到来电：
+       不弹窗、不响来电铃震；按普通新消息给一声提示音+震动（notifyAd 的铃震开关），
+       通知栏一条广告；会话里落一条【纯广告文本、无任何按钮】的本地消息。
+       底层仍是真实对象，隐私关掉后 Display 会把它切回真实来电文案。 */
+    if (Display.mode('chat') === 'ad') {
+      /* v95：广告挂到会话 key，打开会话即可自动消除 */
+      try { Notifier.notifyAd(nkey, 'pcall:' + callKey); } catch (e) { }
+      try { Chat.__injectLocal({ id: 'pcall:' + callKey, from: m.from.uid,
+             fromPid: (m.from && m.from.pid) || m.fromPid || null, to: App.me().uid,
+             ts: Date.now(), kind: 'call', callMode: mode, callId: m.callId || callKey,
+             callExpired: false, callAccepted: false,
+             text: (mode === 'video' ? '对方正在邀请视频通话' : '对方正在邀请语音通话') }); } catch (e) { }
+      return;   /* state 已是 incoming，等服务端 20 秒 call:timeout 收尾 */
+    }
+    ring();   /* 铃震只按「来电铃声 / 来电震动」，不再被音效总开关连带关掉 */
+    /* v92：会话在聊天界面 → 通知栏真实来电文案，按 callKey 精确可撤销 */
+    try { Notifier.notifyCall(nkey, mode, (m && m.nick) || (m.from && m.from.nick) || ''); } catch (e) { }
     var c = m.from || {};
     incomingBox = App.modal(
       '<h3>' + (mode === 'video' ? '📹 视频通话' : '📞 语音通话') + '</h3>' +
       '<p><b style="color:var(--gold)">' + App.esc(c.nick || '好友') + '</b> 邀请你通话</p>' +
       '<div class="row"><button class="btn ghost" id="ck-no">拒绝</button>' +
       '<button class="btn jade" id="ck-yes">接听</button></div>',
-      [{ sel: '#ck-no', fn: function () { stopRing(); Net.send({ t: 'call:reject', to: peer }); state = 'idle'; peer = null; } },
-       { sel: '#ck-yes', fn: function () { stopRing(); accept(); } }]);
+      [{ sel: '#ck-no', fn: function () {
+           stopRing(); try { Notifier.cancelByKey(nkey || callKey); } catch (e) { }
+           Net.send({ t: 'call:reject', to: peer, callKey: callKey }); state = 'idle'; peer = null; incomingBox = null;
+         } },
+       { sel: '#ck-yes', fn: function () {
+           stopRing(); try { Notifier.cancelByKey(nkey || callKey); } catch (e) { }
+           Net.send({ t: 'call:cleared', to: peer, callKey: callKey });
+           accept(); incomingBox = null;
+         } }]);
   }
 
   /* 来电提示：
@@ -119,6 +214,21 @@ window.Call = (function () {
        退回原来的逻辑：由通知栏推一条营销广告，不惊动旁人
      - 两个开关都关 → 既不震也不响，只走通知栏 */
   var vibeTimer = null, ringAudio = null;
+  var callKey = '';             /* v92：服务端协议用的来电 id（reject/cleared 带它） */
+  /* v95：通知栏专用 key —— 必须跟普通聊天消息一样是 'chat:'+对方uid，
+     否则来电/未接通知挂在 callKey 下，打开会话时 Chat.open() 按 'chat:'+uid
+     撤销根本撤不到，通知栏那条广告会永远留在下拉栏里。 */
+  var nkey = '';
+  var callerPlace = 'chat';    /* v93：主叫【自己这侧】的会话归属，挂断后文案按它判定 */
+  function closeIncoming() {
+    if (!incomingBox) return;
+    try {
+      if (typeof incomingBox.close === 'function') incomingBox.close();
+      else if (incomingBox.el && incomingBox.el.remove) incomingBox.el.remove();
+      else if (incomingBox.remove) incomingBox.remove();
+    } catch (e) { }
+    incomingBox = null;
+  }
 
   function ring() {
     stopRing();
@@ -134,13 +244,13 @@ window.Call = (function () {
           ringAudio = new Audio(url);
           ringAudio.loop = true;
           var p0 = ringAudio.play();
-          if (p0 && p0.catch) p0.catch(function () { ringAudio = null; Sfx.alarm(); });
-        } catch (e) { ringAudio = null; Sfx.alarm(); }
+          if (p0 && p0.catch) p0.catch(function () { ringAudio = null; Sfx.alarmForce(); });
+        } catch (e) { ringAudio = null; Sfx.alarmForce(); }
       } else {
-        Sfx.alarm();
+        Sfx.alarmForce();
       }
       ringTimer = setInterval(function () {
-        try { if (!ringAudio) Sfx.alarm(); } catch (e) { }
+        try { if (!ringAudio) Sfx.alarmForce(); } catch (e) { }
       }, 2600);
     }
 
@@ -164,7 +274,24 @@ window.Call = (function () {
     try { if (ringAudio) { ringAudio.pause(); ringAudio = null; } } catch (e) { }
   }
 
+  /* v90：会话已迁好友空间的一方点会话里那张来电卡片的「接听」。
+     不经过邀请弹窗，直接进入通话中界面；带 callId 让服务端取消 20 秒挂断。 */
+  function acceptSecret(o) {
+    try { refreshIce(); } catch (e) { }
+    if (state !== 'idle') { App.toast('正在通话中'); return; }
+    if (!o || !o.from) return;
+    peer = String(o.from);
+    mode = (o.mode === 'video' && rtcOk()) ? 'video' : 'audio';
+    useRtc = rtcOk();
+    state = 'active'; t0 = Date.now();
+    Net.send({ t: 'call:accept', to: peer, mode: mode, rtc: useRtc, callId: o.callId || '' });
+    var c = contactOf(peer);
+    openUI(c, mode === 'video' ? '视频通话中' : '语音通话中');
+    if (useRtc) setupRtc(false);   /* 等主叫的 offer */
+  }
+
   function accept() {
+    try { refreshIce(); } catch (e) { }
     Net.send({ t: 'call:accept', to: peer, mode: mode, rtc: useRtc });
     state = 'active'; t0 = Date.now();
     var c = contactOf(peer);
@@ -172,6 +299,7 @@ window.Call = (function () {
     if (useRtc) setupRtc(false);
   }
   function onAccept(m) {
+    try { refreshIce(); } catch (e) { }
     if (state !== 'ringing') return;
     stopRing();
     // 对方不支持实时音视频 → 双方一起降级为「按住说话」
@@ -187,6 +315,13 @@ window.Call = (function () {
 
   /* ---------------- WebRTC ---------------- */
   function setupRtc(isCaller) {
+    /* v100：等 /api/ice 刷新落地再建连接，否则用的还是启动时那份旧 STUN 配置 */
+    var p = icePromise;
+    if (p && typeof p.then === 'function') {
+      p.then(function () { setupRtcNow(isCaller); }, function () { setupRtcNow(isCaller); });
+    } else setupRtcNow(isCaller);
+  }
+  function setupRtcNow(isCaller) {
     relayed = false;
     try { pc = new RTCPeerConnection({ iceServers: ICE }); } catch (e) { useRtc = false; return pttMode(); }
     /* 兜底超时：配了 TURN 中继时给足 18 秒（中继协商明显比直连慢），
@@ -241,20 +376,36 @@ window.Call = (function () {
       }
     }).catch(function () { useRtc = false; pttMode(); });
   }
+  /* v99：ICE candidate 常常比 offer/answer 先到（一端 setLocalDescription 后
+     立即开始收集并发送，另一端要等服务端转发 SDP 才能 setRemoteDescription）。
+     原来直接 addIceCandidate 会抛 InvalidStateError 并在空 catch 里被吞掉 ——
+     本该能直连的同网通话因此连不上或延迟极大，跨网更是直接降级成「按住说话」。
+     这里按 WebRTC 标准做法缓冲，远端描述就绪后统一 flush。 */
+  var pendingCand = [];
+  function flushCand() {
+    if (!pc || !pc.remoteDescription || !pendingCand.length) return;
+    var list = pendingCand; pendingCand = [];
+    list.forEach(function (c) {
+      try { pc.addIceCandidate(new RTCIceCandidate(c)).catch(function () { }); } catch (e) { }
+    });
+  }
   function onSignal(m) {
     if (!pc || !m.data) return;
     var d = m.data;
     if (d.type === 'offer') {
       pc.setRemoteDescription(new RTCSessionDescription(d.sdp)).then(function () {
+        flushCand();
         return pc.createAnswer();
       }).then(function (a) {
         pc.setLocalDescription(a);
         Net.send({ t: 'call:signal', to: peer, data: { type: 'answer', sdp: a } });
       }).catch(function () { });
     } else if (d.type === 'answer') {
-      pc.setRemoteDescription(new RTCSessionDescription(d.sdp)).catch(function () { });
+      pc.setRemoteDescription(new RTCSessionDescription(d.sdp)).then(flushCand).catch(function () { });
     } else if (d.type === 'candidate') {
-      pc.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(function () { });
+      if (pc.remoteDescription) {
+        try { pc.addIceCandidate(new RTCIceCandidate(d.candidate)).catch(function () { }); } catch (e) { }
+      } else pendingCand.push(d.candidate);
     }
   }
 
@@ -270,7 +421,9 @@ window.Call = (function () {
   }
   function pttMode() {
     setSt('语音通话 · 按住说话，松开对方立即听到');
-    showNetHint(iceDiag || (hasRelay ? 'TURN 中继协商失败，已降级' : '未配置 TURN 中继，公共 STUN 在国内常被阻断'));
+    /* v99 Q1：把「为什么不是真·语音/视频」讲清楚，并给出可操作的修复入口 */
+    showNetHint(iceDiag || (hasRelay ? 'TURN 中继协商失败，已降级' : '未配置 TURN 中继，公共 STUN 在国内常被阻断') +
+      '｜当前已降级为「按住说话」；要真·语音/视频通话，请在服务器部署 coturn（scripts/setup-turn.sh）');
     if (mode === 'video') App.toast(rtcWhy());
     var b = document.getElementById('c-ptt');
     if (!b) return;
@@ -402,14 +555,17 @@ window.Call = (function () {
   }
   function cleanup() {
     stopRing(); clearInterval(timer); clearTimeout(rtcWatch);
+    try { closeIncoming(); } catch (e) { }   /* v92：挂断时也别把来电弹窗留在屏幕上 */
     if (pc) { try { pc.close(); } catch (e) { } pc = null; }
     if (localStream) { localStream.getTracks().forEach(function (t) { t.stop(); }); localStream = null; }
     if (audioEl) { audioEl.pause(); audioEl = null; }
     closeUI();
+    pendingCand = [];   /* v99：新通话不残留上一通的候选 */
     state = 'idle'; peer = null; peerInfo = null; muted = false; camOff = false;
   }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
 
-  return { init: init, start: start, hangup: hangup, get state() { return state; }, __ring: ring, __stopRing: stopRing };
+  return { init: init, start: start, hangup: hangup, acceptSecret: acceptSecret,
+    get state() { return state; }, __ring: ring, __stopRing: stopRing };
 })();

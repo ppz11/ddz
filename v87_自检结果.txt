@@ -1,0 +1,40 @@
+v87 自检结果（对 ddz-v87.zip 解压本体复跑）
+================================================
+环境：隔离端口 + 空库 + 真 server.js + 真 ws + 真实 Chromium
+
+[1] JS 语法     : public/server/shared/scripts 全部 node --check  -> 0 失败
+[2] 包差异      : 相对 v86 只有 3 个既有文件变化 + 2 个新增文档
+                  server/server.js 与 v86 逐字节一致
+[3] 回环复现    : 客户端每收 game 就狂发 room:resume，1.2s -> game=2 room=4
+                  （v85 同脚本：game=20788 room=18785）
+[4] v86 修复仍在: focusPlay / prevPage / resumed: true=2 / gameKey 均在
+
+--- 浏览器复查（10 PASS / 0 FAIL）---
+PASS BUG1 无牌面轮询 Game.setFace 调用 = 0        （v86: 5）
+PASS BUG1 无牌面轮询 #hand 子节点新增 = 0        （v86: 187）
+PASS 牌面加载失败退回默认
+PASS BUG2 换版本后立即重试 fetch                （v86: 0 次，被冷却吞掉）
+PASS commitFace 同图不重绘
+PASS 相同 game 状态不重绘（gameKey 全量快照生效）
+PASS 不同 game 状态仍会重绘（17 张手牌，未吞掉必要渲染）
+PASS 牌面走 CSS 变量、无 inline url、size=1300% 500%、position 生效
+PASS 静置 1.5s #hand 重绘 = 0
+PASS 页面 JS 异常 = 0
+
+--- 端到端 WS（12 PASS / 0 FAIL）---
+PASS 建房返回 gid / B 用房号加入 / 两人都收到 game / game 推送量正常
+PASS A resume 收到 1 条恢复状态且不广播给 B
+PASS B resume 收到 1 条恢复状态且不广播给 A
+PASS 400ms 节流生效 / active-away 无 err / 聊天直达 / contacts 推送存在
+
+--- 等待态离开房间（3 PASS / 0 FAIL）---
+PASS 等待态建房在对战页
+PASS 等待态离开后回对战显示空牌桌（playShellShown 缓存未卡住）
+PASS JS 异常 0
+
+--- 甄别为「不是 bug」的一条 ---
+对局进行中发 room:leave 后切回对战会自动回房 = v85 既定口径
+（待确认清单第 2 条：对局中离开只记标记、按 pid 保留座位），非 v86/v87 引入。
+
+--- 未覆盖 ---
+真机 / GitHub runner 未实跑；完整一局到结算未自动跑通。

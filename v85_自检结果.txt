@@ -1,0 +1,90 @@
+v85 全链路自检结果（对修复后工程本体实跑）
+环境：隔离端口 18085 + 空库(预置 1 条 let46 老战绩) + 真实 server.js + 真 ws 8.23 + 前端路由 1:1 模拟
+第一轮：账号/身份/联系人/聊天/未读/已读回执/越权/好友空间/邀请卡片/房间/换UID/HTTP 接口
+第二轮：自定义资源/1GB 分片上传/Range/收藏导出/快速匹配/建房补位开局/对局不解散/删会话解好友/引擎完整结算
+合计 77 项 PASS / 0 FAIL
+
+================ 第一轮（47 PASS / 0 FAIL）================
+PASS 注册 audit-A-1795257459529 返回200且8位UID
+PASS 注册 audit-B-1795257459547 返回200且8位UID
+PASS 注册 audit-C-1795257459549 返回200且8位UID
+PASS 三方 authed
+PASS 登录保持身份(昵称不变)
+PASS 联系人含所有登录过的用户
+PASS 在线联系人排在离线之前(三人全在线)
+PASS A→B 聊天直达
+PASS 消息带双方 pid
+PASS 打开会话返回 firstUnreadId
+PASS 发送方收到已读回执
+PASS 无关第三人不能把别人的消息标已读(应无回执)
+PASS 按 UID 添加好友落到唯一 pid
+PASS route:list 带上新好友 pid
+PASS 好友空间按 pid 只有一个真人会话
+PASS 聊天→好友空间反向镜像到达
+PASS 反向镜像消息带 pid
+PASS 好友空间→聊天正向镜像到达
+PASS B 自己只显示一份
+PASS 创建三人房
+PASS B 收到邀请卡片事件
+PASS 已迁好友空间的 B 能在好友空间收到邀请卡片
+PASS 邀请卡片带双方 pid
+PASS 点邀请卡片直接进房
+PASS 大厅输房间号直接进房
+PASS history 初始为空
+PASS history:del 后也过滤 let46
+PASS 预置 let46 战绩在 history 不下发
+PASS 预置 let46 战绩在 history:del 后不回灌
+PASS 注册 audit-D-1795257461015 返回200且8位UID
+PASS 离开房间按钮生效
+PASS 离开后可用房间号重新加入
+PASS 重新加入后停在前台不应被10分钟解散(缩短为1.5s验证)
+PASS 全员离开前台超过10分钟自动解散
+PASS 换身份返回新8位UID
+PASS 换身份 UID 未复用
+PASS 二次换身份 UID 仍未复用
+PASS 金币接口可用
+PASS A 换UID后 B 好友空间仍收到
+PASS 图片消息送达(看见即已读前提)
+PASS 合法 readack 仍推已读回执(未误伤)
+PASS /api/health 200 JSON
+PASS /api/stickers 200 JSON
+PASS /api/custom 返回 ver/bgm/face
+PASS 收藏导出接口存在
+PASS 1GB 分片路由存在(401非404)
+PASS 内置背景音乐可访问
+
+==== RESULT PASS=47 FAIL=0 ====
+
+================ 第二轮（30 PASS / 0 FAIL）================
+PASS 自定义 BGM 设置返回 200
+PASS 自定义 BGM 全局可读
+PASS 未登录不能改全局资源
+PASS 恢复默认 BGM
+PASS 分片0上传200
+PASS 分片1上传200
+PASS 断点续传状态含两片
+PASS 分片合并返回文件 url
+PASS 合并文件内容正确
+PASS 文件服务支持 206 Range
+PASS 保存下载带 attachment
+PASS 分片参数越界被拒
+PASS 收藏导出带正确口令可访问
+PASS 收藏导出错误口令 403
+PASS 快速匹配直接开局(有 game 推送)
+PASS 三人房座位=3
+PASS B 建房成功
+PASS 有空位时点开始要求先补机器人
+PASS 补机器人后满座
+PASS 点开始游戏后发牌进入对局
+PASS 对局进行中不因后台 10 分钟解散
+PASS 删会话后老消息不显示
+PASS 删会话后聊天列表不再显示该会话
+PASS 删会话不清好友关系(好友名单仍在)
+PASS 解好友后路由表移除对方(退回聊天界面)
+PASS 三人 54 张共 17*3+3 底牌
+PASS 叫分阶段可推进
+PASS 加倍阶段可推进到 play
+PASS 引擎能跑到结算 over
+PASS 结算结果含赢家/春天/倍数
+
+==== RESULT2 PASS=30 FAIL=0 ====

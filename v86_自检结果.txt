@@ -1,0 +1,17 @@
+v86 自检结果（对 ddz-v86.zip 解压本体复跑）
+================================================
+[1] JS 语法          : 全部 public/server/shared/scripts 下 .js  -> node --check 0 失败
+[2] server.js 语法    : OK
+[3] 与 v85 差异       : 只有 5 个既有文件变化 + 1 个新增文档，其余 84 个逐字节一致
+[4] 回环复现 v85      : 等待 1.5s room=142517 ; 对局 1.2s game=20788 room=18785
+[5] 回环复现 v86      : 对局 1.2s game=1 room=4   （同一脚本，客户端仍狂发 room:resume）
+[6] Chromium v85      : 1.2s #hand 子节点新增 1003
+[7] Chromium v86      : 1.5s #hand=0 #action-zone=0 ; 17 张手牌 ; JS 异常 0
+[8] 自定义牌面        : face-on=true ; cardHTML 无 inline url ; computed bg-size=1300% 500% ; repeat=no-repeat
+[9] 端到端 WS         : 12 PASS / 0 FAIL
+    - 建房返回 gid / B 用房号加入 / 两人都收到 game / game 推送量正常
+    - A resume 收到 1 条恢复状态且不广播给 B
+    - B resume 收到 1 条恢复状态且不广播给 A
+    - 400ms 节流生效 / active-away 无 err / 聊天直达 / contacts 推送存在
+[10] 关键字           : resumed: true = 2 行 ; focusPlay / gameKey / prevPage !== 'play' 均在
+[11] 未改动           : shared/ android-src/ .github/workflows/ 5 个 Java 全部逐字节一致

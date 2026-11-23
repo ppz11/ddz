@@ -1,0 +1,50 @@
+v88 自检结果（对 ddz-v88.zip 解压本体复跑）
+================================================
+环境：隔离端口 + 空库 + 真 server.js + 真 ws + 真实 Chromium
+环境注入：DDZ_ROOM_LINGER_MS=1500 DDZ_ROOM_SWEEP_MS=500（仅测试）
+
+[1] JS 语法      : public/server/shared/scripts 全部 node --check -> 0 失败
+[2] 包差异       : 相对 v87 只有 2 个既有文件变化 + 2 个新增文档
+                   server/server.js 与 v87 逐字节一致
+[3] 版本         : content="v88"
+
+--- 缺陷复现（v87 基线）---
+建房等待态 gid=150614 -> 切大厅等 3s 解散 -> 切回对战页
+服务端下发 room:gone = 1 条
+但 Game.gid 仍 = '150614'，play-empty hidden=true，牌桌仍显示旧房间  -> FAIL
+旧房间号加入 -> 「房间不存在或已解散」 -> PASS
+
+--- v88 修复后（同一脚本）---
+PASS 服务端下发 room:gone
+PASS 房间解散后 Game.gid 清空、回到空牌桌
+PASS 旧房间号加入明确报错
+PASS 点「离开房间」后切回对战不被自动拉回（静默，不误报已解散）
+PASS 回前台 visibilitychange 补发 room:resume
+PASS 旧按钮/旧卡片报「房间不存在」时也清回空态
+
+--- v88 全场景回归（真 Chromium，16 PASS / 0 FAIL）---
+PASS S1 建房进入等待界面 / 服务端下发 room:gone / 解散后 Game.gid 清空回空牌桌
+PASS S1 旧房间号加入明确报错 / err 兜底仍在空牌桌
+PASS S2 点「离开房间」后切回不被自动加回
+PASS S3 回前台同时发 active+resume / 房间仍在前台不被误清
+PASS S4 home/chat/me/create/play 静置 1.2s WS 消息量全部 = 0
+PASS S5 浏览器内完整一局跑到 result（2.3s）/ 剩牌结算界面出现
+PASS 全局 JS 异常 0
+
+--- 全软件回归 ---
+PASS WS 完整一局 10/10：result / winnerSide / coinDelta / coins / 战绩 1 条 /
+     战绩 mySeat / 无 let46 / 再来一局重新发牌 / 金币按结算变化
+PASS 端到端 WS 12/12（建房/房号加入/game 推送量/resume 只回请求方/节流/聊天/contacts）
+PASS 回环复现（客户端狂发 resume）1.2s -> game=2 room=4
+PASS v87 浏览器复查 10/10：无牌面轮询不重绘 / 失败冷却按版本 /
+     commitFace 去重 / gameKey 全量快照 / 牌面 CSS / 静置不闪 / JS 异常 0
+PASS v87 关键字仍在：focusPlay / GAME_KEY_NOISE / FACE_FAIL_KEY / resumed: true=2
+
+--- 甄别为「不是 bug」---
+机器人卡桌：thinkTime 固定 2.7~3.3s，首版 20s 超时只够 3 轮；DDZ_DEBUG 日志逐步正常
+金币断言：/api/me 返回 {me:{coins}} 而非顶层 coins；前端不用该接口
+对局中离开后自动回房：v85 既定口径（按 pid 保留座位）
+结算弹两次：onGame/onResult 共用 over 标志，实跑 1 次
+
+--- 未覆盖 ---
+真机 / GitHub runner 未实跑。

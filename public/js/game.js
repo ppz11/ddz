@@ -25,7 +25,12 @@ window.Game = (function () {
     return (col / 12 * 100).toFixed(4) + '% ' + (row / 4 * 100).toFixed(4) + '%';
   }
   function commitFace(u, ver) {
-    faceUrl = u || null; faceVer = ver || 0;
+    u = u || null;
+    /* v87 双保险：图没变就不动 DOM。v86 只在 app.js 的 resolveFace 里
+       挡住了「有图且同版本」，任何别的调用方（自检钩子、未来新增路径）
+       仍会触发整桌重建。状态一致时直接返回。 */
+    if (faceUrl === u) { faceVer = ver || 0; return; }
+    faceUrl = u; faceVer = ver || 0;
     try {
       document.body.classList.toggle('face-on', !!faceUrl);
       if (faceUrl) document.body.style.setProperty('--face-url', 'url("' + faceUrl + '")');
@@ -97,8 +102,11 @@ window.Game = (function () {
   function cardHTML(c, cls) {
     if (!c) return '';
     if (faceUrl) {
+      /* v86：牌面图统一由 CSS 的 body.face-on --face-url 提供，
+         不再每张牌各写一份 inline url —— 20 张牌 20 次解码/重绘是
+         高频刷新时横向撕裂条的主要来源。 */
       return '<div class="pc imgface ' + (c.red ? 'red' : 'black') + ' ' + (cls || '') + '" data-id="' + c.id +
-        '" style="background-image:url(\'' + faceUrl + '\');background-position:' + facePos(c) + '"></div>';
+        '" style="background-position:' + facePos(c) + '"></div>';
     }
     var col = c.red ? 'red' : 'black';
     if (c.joker) {
@@ -262,6 +270,9 @@ window.Game = (function () {
   }
   function reset() {
     sel = {}; over = false; autoPlay = false; dealAnim = true; S = null; myRoom = null; gid = null;
+    /* v99：离开/重建牌桌时把阶段归位，避免上一局的音乐残留 */
+    try { if (window.App && App.setBgmPhase) App.setBgmPhase('none'); } catch (e) { }
+    lastGameKey = '';
     hintCycle = 0; lastHintKey = ''; tcMsgs = []; closeTableChat(true); myAct = null;
     bidLog = []; v37BidTurn = -1; v37BidScore = 0; prevBidSeq = 0;
     lastActEvtKey = ''; lastBidEvtKey = ''; lastSpokenCards = '';
@@ -425,12 +436,31 @@ window.Game = (function () {
     bidQueueTimer = setTimeout(function () { bidQueueTimer = null; pumpBid(); }, 1400);
   }
 
+  /* v86：状态推送去重。服务端重连/恢复会补发整局状态，
+     内容若与上次完全相同就不整桌重绘（render 会重建手牌与按钮 DOM）。
+     v87：改成整条消息的稳定快照，不再用字段白名单 —— v86 的 13 字段
+     漏了 lastSeat / bottom / deadCount / result / cutHigh 等，服务端以后
+     加字段也可能漏判。只排除传输层噪声（resumed / _bg / _seq / t）。 */
+  var lastGameKey = '';
+  var GAME_KEY_NOISE = { t: 1, resumed: 1, _bg: 1, _seq: 1 };
+  function gameKey(m) {
+    try {
+      var o = {};
+      Object.keys(m).forEach(function (k) { if (!GAME_KEY_NOISE[k]) o[k] = m[k]; });
+      return JSON.stringify(o);
+    } catch (e) { return ''; }
+  }
   function onGame(m) {
+    /* v99 Q4=A：每次 game 推送都按真实阶段更新 BGM（等待不播、开打才播） */
+    try { if (window.App && App.setBgmPhase) App.setBgmPhase(m.phase || 'wait'); } catch (e) { }
     var prevTurn = S ? S.turn : -1;
     var prevLast = (S && S.last) ? (S.last.by + ':' + (S.last.cards || []).map(function (c) { return c.id; }).join(',') +
                     '|t' + S.turn + '|c' + (S.counts || []).join('.') + '|g' + (S.gid || '')) : '';
     if (gid && m.gid && String(gid) !== String(m.gid)) myAct = null;  /* 新局重置 */
     S = m; mySeat = m.seat; gid = m.gid; rule = m.rule;
+    var gk = gameKey(m);
+    var dupGame = (gk !== '' && gk === lastGameKey);
+    lastGameKey = gk;
     /* v66：另外两家在对局中的任何动作都震动 —— 叫分 / 不叫 / 减牌竞叫 /
        加倍 / 不加倍 / 出牌 / 不出（pass）全覆盖；自己的动作一律不震。
        服务端 feed 按独立 seq 递增，按 gid 重置去重，首批历史不震；
@@ -600,8 +630,8 @@ window.Game = (function () {
         Sfx.announce({ type: 'double' });
       }
     }
-    render();
-    showRuleTip(m);
+    /* v86：内容完全相同的重复推送不再整桌重绘（否则按钮被重建、点不动）。 */
+    if (!dupGame) { render(); showRuleTip(m); }
     if (m.phase === 'over' && !over) { over = true; showResult(m); }
   }
   var lastResultMeta = { coinDelta: 0, coins: null };
@@ -1562,6 +1592,10 @@ window.Game = (function () {
     if (!el) { renderTableChat(); el = document.getElementById('tchat'); if (!el) return; }
     tcOpen = !tcOpen;
     el.classList.toggle('hidden', !tcOpen);
+    /* v94：inline !important 优先级高于任何样式表规则 —— 即使手机上残留
+       旧版 app.css（无条件 display:flex!important），也压不过这里，
+       空面板绝不会被画成一条带边框的深色横带。 */
+    try { el.style.setProperty('display', tcOpen ? 'flex' : 'none', 'important'); } catch (e) { }
     if (tcOpen) {
       renderTableChat();
       setTimeout(function () {
@@ -1579,14 +1613,26 @@ window.Game = (function () {
         };
         setTimeout(function () { document.addEventListener('pointerdown', tcOutside, true); }, 80);
       }
-    } else if (tcOutside) {
-      document.removeEventListener('pointerdown', tcOutside, true);
-      tcOutside = null;
+    } else {
+      /* v94：点面板外空白收起时也要清空，否则残留 DOM 配合旧 CSS 又会画出横带 */
+      var box = document.getElementById('tchat');
+      if (box) { try { box.innerHTML = ''; } catch (e) { } }
+      if (tcOutside) {
+        document.removeEventListener('pointerdown', tcOutside, true);
+        tcOutside = null;
+      }
     }
   }
   function closeTableChat(hard) {
     tcOpen = false;
-    var el = document.getElementById('tchat'); if (el) el.classList.add('hidden');
+    var el = document.getElementById('tchat');
+    if (el) {
+      el.classList.add('hidden');
+      try { el.style.setProperty('display', 'none', 'important'); } catch (e) { }
+      /* v94：清空内容，让 CSS 的 :empty 规则也能兜底。
+         下次点开 toggleTableChat() 会重新 renderTableChat() 建回来。 */
+      try { el.innerHTML = ''; } catch (e) { }
+    }
   }
   function renderTableChat() {
     var el = document.getElementById('tchat'); if (!el) return;
@@ -1922,7 +1968,22 @@ window.Game = (function () {
             /* 后台补一份私有缓存，下次同步出图 */
             try { if (window.MediaCache && MediaCache.prefetch) MediaCache.prefetch(u); } catch (e) { }
           })
-          ['catch'](function (e) { direct((e && e.message) || '图片地址打不开'); });
+          ['catch'](function (e) {
+            /* v94：fetch 404 后再把同一个地址塞给 <img> 必然又 404，用户只会看到
+               「表情加载失败：HTTP 404」。先找本地私有缓存，再用原始 url 兜底，
+               最后给一句能看懂的话。 */
+            var retry = null;
+            try { retry = (window.MediaCache && MediaCache.get) ? MediaCache.get(u) : null; } catch (e2) { }
+            if (retry) { renderSrc(retry, '表情文件已失效'); return; }
+            var raw = String(url || '');
+            if (raw && raw !== u && window.Stickers && Stickers.validUrl && Stickers.validUrl(raw)) {
+              img.onerror = function () { fail('表情文件已失效'); };
+              img.onload = function () { img.__ok = 1; startTimer(); };
+              img.src = Stickers.imgUrl(raw);
+              return;
+            }
+            fail('表情文件已失效（服务器无此文件）');
+          });
       }
       box.classList.remove('hidden');
       box.classList.remove('out');
@@ -2161,6 +2222,8 @@ window.Game = (function () {
 
   /* ---------------- 结算 ---------------- */
   function showResult(m) {
+    /* v99 Q4=A：结算（含剩牌展示）弹框出现即停 BGM */
+    try { if (window.App && App.setBgmPhase) App.setBgmPhase('over'); } catch (e) { }
     clearInterval(timer);
     var me = mySeat, r = m.result || {};
     var iWin;

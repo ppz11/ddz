@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PP斗地主 · TURN 中继检测</title>
+<style>
+  body{margin:0;padding:18px;background:#0a1c17;color:#dfe; font:14px/1.7 -apple-system,system-ui,"WenQuanYi Micro Hei",sans-serif}
+  h1{font-size:18px;color:#9fe8cf;margin:0 0 6px}
+  .sub{color:#7d9a90;font-size:12px;margin-bottom:16px}
+  button{background:#33c08a;color:#04281f;border:0;border-radius:8px;padding:12px 20px;font-size:15px;font-weight:700}
+  button:disabled{opacity:.5}
+  .card{background:#122b24;border:1px solid #2c5a4c;border-radius:10px;padding:14px;margin:14px 0;white-space:pre-wrap;word-break:break-all;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;max-height:44vh;overflow:auto}
+  .ok{color:#7dffbe}.bad{color:#ffb27d}.warn{color:#ffd28a}
+  .big{font-size:19px;font-weight:800;margin:14px 0}
+  ol{padding-left:20px;color:#a9c6bc;font-size:13px}
+  code{background:#1d3a33;padding:1px 5px;border-radius:4px;color:#9fe8cf}
+</style>
+</head>
+<body>
+<h1>🔍 TURN 中继有效性检测（第 ③ 级）</h1>
+<div class="sub">
+  本页强制 <code>iceTransportPolicy = 'relay'</code> 收集 ICE 候选 —— 只有拿到
+  <code>typ relay</code> 候选，才说明 TURN 真的能把媒体流中转出去，
+  也就是「一台 WiFi、一台 4G」能真·语音/视频通话的前提。
+</div>
+<button id="go">开始检测</button>
+<div id="verdict" class="big">尚未检测</div>
+<div class="card" id="out">点上面的按钮开始。</div>
+<div class="sub" style="margin-top:18px">
+  <b>结果怎么看</b>
+  <ol>
+    <li><span class="ok">出现 typ relay 候选</span> → TURN 生效，跨网络架构可以真·通话</li>
+    <li><span class="bad">relay:false / 没有 turn: 地址</span> → ddz 服务没读到 TURN 环境变量，检查 <code>systemctl cat ddz | grep TURN</code> 并重启 ddz</li>
+    <li><span class="warn">有 turn: 地址但 0 个 relay 候选</span> → coturn 没起来、UDP 3478 或中继端口段 49152-65535 没放行、或云安全组没开</li>
+    <li>本机是 <code>http://127.0.0.1</code> 时属于安全上下文例外；真机 Capacitor 页面是 <code>https://localhost</code>，同样能用 WebRTC</li>
+  </ol>
+  命令行辅助：<code>node /opt/ddz/scripts/verify-turn.js --deep</code><br>
+  最最终确认：两台手机分别连 WiFi / 4G 打一次视频，界面应显示「视频通话中」，而不是「按住说话」。
+</div>
+<script>
+(function () {
+  var out = document.getElementById('out'), verdict = document.getElementById('verdict');
+  var btn = document.getElementById('go');
+  function log(s, cls) {
+    var d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.textContent = s;
+    out.appendChild(d);
+  }
+  function sameOriginApi() { return location.origin.replace(/\/$/, '') + '/api/ice'; }
+
+  btn.onclick = async function () {
+    btn.disabled = true; out.innerHTML = ''; verdict.textContent = '检测中…'; verdict.className = 'big';
+    var cfg;
+    try {
+      var r = await fetch(sameOriginApi(), { cache: 'no-store' });
+      cfg = await r.json();
+    } catch (e) {
+      log('✘ 拿不到 /api/ice：' + e, 'bad');
+      verdict.textContent = '✘ 服务端不可达'; verdict.className = 'big bad'; btn.disabled = false; return;
+    }
+    log('① /api/ice  relay = ' + cfg.relay, cfg.relay ? 'ok' : 'bad');
+    log('   hint: ' + (cfg.hint || ''));
+    var turns = [];
+    (cfg.iceServers || []).forEach(function (s) {
+      (Array.isArray(s.urls) ? s.urls : [s.urls]).forEach(function (u) {
+        if (u && String(u).indexOf('turn:') === 0) turns.push(String(u));
+      });
+      log('   iceServer: ' + JSON.stringify(s));
+    });
+    log('   turn: 地址数 = ' + turns.length, turns.length ? 'ok' : 'bad');
+    if (!cfg.relay || !turns.length) {
+      verdict.textContent = '✘ 服务端未开启 TURN'; verdict.className = 'big bad';
+      log('\n→ 检查 systemctl cat ddz | grep TURN，改完 systemctl daemon-reload && systemctl restart ddz coturn', 'warn');
+      btn.disabled = false; return;
+    }
+    if (!window.RTCPeerConnection) {
+      verdict.textContent = '✘ 本浏览器不支持 WebRTC'; verdict.className = 'big bad'; btn.disabled = false; return;
+    }
+
+    log('\n② 强制 relay 收集候选（最长 20 秒）…');
+    var pc, done = false, relay = 0, other = 0, samples = [];
+    try {
+      pc = new RTCPeerConnection({ iceServers: cfg.iceServers, iceTransportPolicy: 'relay' });
+    } catch (e) {
+      log('✘ 建 RTCPeerConnection 失败：' + e, 'bad');
+      verdict.textContent = '✘ WebRTC 初始化失败'; verdict.className = 'big bad'; btn.disabled = false; return;
+    }
+    // 造一条数据通道，触发 ICE 收集（不需要摄像头/麦克风权限）
+    try { pc.createDataChannel('probe'); } catch (e) {}
+    pc.onicecandidate = function (e) {
+      if (!e.candidate) {
+        log('   ICE 收集结束（null candidate）');
+        finish(); return;
+      }
+      var c = e.candidate.candidate || '', type = e.candidate.type || (c.match(/typ (\w+)/) || [])[1] || '?';
+      samples.push(type + '  ' + c.slice(0, 110));
+      if (type === 'relay') { relay++; log('   ✔ typ relay → ' + c.slice(0, 110), 'ok'); }
+      else { other++; log('   · ' + type + '  ' + c.slice(0, 90)); }
+    };
+    pc.onicegatheringstatechange = function () {
+      log('   gatheringState = ' + pc.iceGatheringState);
+      if (pc.iceGatheringState === 'complete') finish();
+    };
+    try {
+      var offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+    } catch (e) { log('   createOffer 失败：' + e, 'bad'); }
+
+    function finish() {
+      if (done) return; done = true;
+      clearTimeout(timer);
+      try { pc.close(); } catch (e) {}
+      log('\n③ 汇总：relay 候选 ' + relay + ' 个，其他 ' + other + ' 个');
+      if (relay > 0) {
+        verdict.textContent = '✔ TURN 有效，跨网络可以真·语音/视频通话';
+        verdict.className = 'big ok';
+        log('\n→ 再用两台手机（一台 WiFi、一台 4G）打一次视频确认：应显示「视频通话中」。', 'ok');
+      } else {
+        verdict.textContent = '✘ 没拿到 relay 候选，TURN 未真正可用';
+        verdict.className = 'big bad';
+        log('\n排查顺序：', 'warn');
+        log('  1) systemctl is-active coturn', 'warn');
+        log('  2) 云安全组 + 系统防火墙放行 UDP 3478、UDP 49152-65535', 'warn');
+        log('  3) TURN_SECRET 与 /etc/turnserver.conf 的 static-auth-secret 一致', 'warn');
+        log('  4) TURN_URLS 里写的是公网 IP，不是 127.0.0.1 / 内网 IP', 'warn');
+        log('  5) tail -50 /var/log/turnserver.log 看 Allocate 报错', 'warn');
+      }
+      btn.disabled = false;
+    }
+    var timer = setTimeout(function () {
+      if (done) return;
+      log('   ⏱ 20 秒超时，提前收尾', 'warn');
+      finish();
+    }, 20000);
+  };
+})();
+</script>
+</body>
+</html>

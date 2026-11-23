@@ -82,7 +82,7 @@ const TURN_SECRET = process.env.TURN_SECRET || '';
 const TURN_USER = process.env.TURN_USER || '';
 const TURN_PASS = process.env.TURN_PASS || '';
 let TURN_URLS = (process.env.TURN_URLS || '').split(',').map(s => s.trim()).filter(Boolean);
-let TURN_HOST = '';                    // 未显式配置时按请求来源推断
+let TURN_HOST = process.env.TURN_HOST || '';   /* v100：之前声明了却从未读取，setup-turn.sh 打印的 Environment=TURN_HOST 等于白配 */
 function guessTurnHost(req) {
   try {
     var h = (req.headers['x-forwarded-host'] || req.headers.host || '').split(':')[0];
@@ -395,7 +395,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/me') {
       const u = userByToken(url.searchParams.get('token'));
-      return u ? json(res, 200, { me: pub(u) }) : json(res, 401, { err: 'no' });
+      /* v89：与 /api/login、/api/register 统一 —— 顶层带 uid + coins，
+         保留 me 兼容老调用方（自检脚本以前读 me.me.coins，容易踩空）。 */
+      return u ? json(res, 200, { uid: u.uid, me: pub(u), coins: coinsOf(u) | 0 })
+               : json(res, 401, { err: 'no' });
     }
     /* 旧 base64 接口：只留给 ≤8MB 的语音 / 表情 / 老版本客户端。
        大文件一律走下面的分片接口，不再把 base64 塞进 JSON（膨胀 4/3 + 整块进内存）。 */
@@ -555,7 +558,9 @@ const server = http.createServer(async (req, res) => {
        服务器不支持 206 时，语音听不了、视频播不动 —— 此前就是缺这一块。
        另外：?dl=1 时用 attachment 触发下载/保存。 */
     if (p.startsWith('/api/file/')) {
-      const rec = store.getUpload(p.slice('/api/file/'.length));
+      /* v94：索引丢了但文件还在时自动回扫磁盘补建，老表情/图片/视频不再 404 */
+      const rec = store.getUpload(p.slice('/api/file/'.length))
+                || store.recoverUpload(p.slice('/api/file/'.length));
       if (!rec) return json(res, 404, { err: 'not found' });
       const fp = store.uploadPath(rec);
       let size = 0;
@@ -723,6 +728,16 @@ const queue = [];
 /* 通话状态：谁在通话中、谁在跟谁通话 */
 const busy = new Set();
 const callPeer = new Map();
+/* v90：好友空间来电（不弹窗，只在会话里留一条消息）的待接听表。
+   callId -> {fromUid,toUid,toPid,fromPid,mode,rid,msgId,timer,ts} */
+const pendingSecretCalls = new Map();
+const CALL_SECRET_TIMEOUT_MS = Math.min(60000, Math.max(1000,
+  Number(process.env.DDZ_CALL_TIMEOUT_MS) || 20000));
+/* v92：聊天界面来电也统一 20 秒挂断（原来前端自己计 30 秒），
+   超时给接收方推「未接听请回拨」，给主叫推「对方未接听」。 */
+const CALL_CHAT_TIMEOUT_MS = Math.min(60000, Math.max(1000,
+  Number(process.env.DDZ_CALL_CHAT_TIMEOUT_MS) || 20000));
+const pendingChatCalls = new Map();
 /* 好友空间活跃状态：任何 secret:/loc:/fav: 操作都会刷新时间戳。
    来电时用它判断「对方是否也在好友空间」。 */
 const secretActive = new Map();
@@ -782,6 +797,8 @@ wss.on('connection', ws => {
   ws.on('close', () => {
     const st = clients.get(ws); clients.delete(ws);
     if (st && st.u) {
+      /* v93：离线也按接收方会话归属落一条消息（上下线提醒适用同一套判定） */
+      try { pushPresence(st.u, false); } catch (e) { }
       lastSeen.set(st.u.uid, Date.now());
       logOffline(st.u);
       /* v79：只删除「这条连接自己注册的那一项」。
@@ -872,11 +889,14 @@ function syncActive(room) {
     const pid = pidOfSeat(s);
     if (pid) {
       const isNew = !room.knownPids.has(pid);
+      /* v85：点过「离开房间」又用房号/卡片重新加入的人，也要补回前台标记。
+         旧版只有 isNew 才补，重新坐下的人 presentPids 一直缺，
+         即使停在对战界面也会被当成「全员离开」而 10 分钟解散。 */
+      const wasLeft = room.leftPids.has(pid);
       room.knownPids.add(pid);
       room.leftPids.delete(pid);
       room.activePids.add(pid);
-      /* v84：只有「新坐下」才补默认前台，切到别的界面发过 room:away 的人不会被覆盖 */
-      if (isNew) room.presentPids.add(pid);
+      if (isNew || wasLeft) room.presentPids.add(pid);
       room.lastActiveAt = Date.now();
     }
   });
@@ -891,13 +911,17 @@ function hasPresentHuman(room) {
   }
   return false;
 }
-/* v84 房间保留规则（用户最终口径）：
-   ① 等待阶段：任一没点离开的真人停留在对战界面前台 → 一直保留，不计时
-   ② 全员切到大厅/聊天/我的界面，或软件切后台 → 从那一刻起 10 分钟自动解散
-   ③ 任一真人切回对战界面 → 取消计时、自动回房（没点过离开的话）
-   ④ 对局进行中不因后台解散：打牌中途换 UID / 断线重连按 pid 保留座位 */
+/* 房间保留规则（用户 v90 最终口径）：
+   ① 任何阶段（等待 / 对局进行中）：任一没点离开的真人停留在对战界面前台 → 一直保留，不计时
+   ② 没有任何真人玩家在（全员切到大厅/聊天/我的，或软件切后台）→ 从那一刻起 10 分钟自动解散
+   ③ 任一真人切回对战界面 → 取消计时、自动回房
+   ④ 座位按 pid 保留：房间没解散时，换 UID / 断线重连回来继续这局
+   ⑤ 结算后(over)例外：从结算起 10 分钟没真人点「再来一局」一律解散（v89 口径），
+      由清扫器按 overSince 判定，这里不插手。
+   v90：撤销了 v84~v89 「对局进行中一律不解散」的豁免 —— 用户明确要求
+   「对局进行解散规则跟原来一样，没有任何真人玩家在的情况下 10 分钟解散」。 */
 function refreshRoomExpiry(room) {
-  if (room.game && room.game.phase !== 'over') {
+  if (room.game && room.game.phase === 'over') {
     room.awaySince = 0; room.emptySince = 0; room.lingerUntil = 0; room.allOfflineSince = 0;
     clearTimeout(room._expireTimer);
     return;
@@ -927,7 +951,9 @@ function scheduleExpire(room) {
     /* v82：只要期间被 resume 过（lingerUntil 归零）或重新续期，就不解散；
        否则无论房主在不在别处在线，10 分钟到点一律解散。 */
     if (!room.emptySince || room.emptySince !== stamp) return;
-    if (room.game && room.game.phase !== 'over') return;
+    /* v90：只有「结算后(over)」交给清扫器按 overSince 计时。
+       等待 / 对局进行中的房间照常由这条定时器精确解散。 */
+    if (room.game && room.game.phase === 'over') return;
     if (hasPresentHuman(room)) return;
     if (Date.now() < room.lingerUntil) return;
     dropRoom(room);
@@ -998,8 +1024,19 @@ function resumeRoom(u, ws) {
   room.lastActiveAt = Date.now();
   clearTimeout(room._expireTimer);
   room.seats[i] = u;
-  if (room.game) pushGame(room);
-  else { pushRoom(room); send(ws, { t: 'room', ...roomView(room), you: i, resumed: true }); }
+  /* v86：恢复状态只发给「发起恢复的这一条连接」。
+     原来整桌 pushGame/pushRoom，前端 Net.on('game'/'room') 会 go('play')
+     再发一次 room:resume → 无限回环（实测 1.2 秒 3.9 万条），界面狂闪。
+     其他人本来就有最新状态，不需要被广播。 */
+  if (room.game) {
+    const g = room.game;
+    send(ws, { t: 'game', gid: room.gid, ...gameView(g, i, room),
+      actEvt: g.actEvt || null, bidEvt: g.bidEvt || null,
+      bidActs: g.bidActs || [], actLog: g.actLog || [], feed: g.feed || [], resumed: true });
+  } else {
+    syncActive(room); refreshRoomExpiry(room);
+    send(ws, { t: 'room', ...roomView(room), you: i, resumed: true });
+  }
   return true;
 }
 /* v82：切身份后把房间座位上的旧 uid 立刻换成新身份，打牌中途换 UID 不丢座位 */
@@ -1025,16 +1062,49 @@ function pushRoom(room) {
     send(w, { t: 'room', ...roomView(room), you: i });
   });
 }
+/* 房间解散时通知房里所有真人：v88 前端已监听 room:gone，会清回空牌桌。
+   只给「清扫器主动解散」用；显式换局（leaveRoom(u,false)）紧接着会建新房，不推。 */
+function notifyRoomGone(room) {
+  try {
+    const sent = new Set();
+    room.seats.forEach(s => {
+      if (!s || s.bot) return;
+      let pid = null; try { pid = personOf(s).pid; } catch (e) { }
+      const keys = pid ? uidsOfPid(pid) : [s.uid];
+      keys.forEach(k => {
+        if (!k || sent.has(k)) return;
+        sent.add(k);
+        const w = online.get(k);
+        if (w) send(w, { t: 'room:gone' });
+      });
+    });
+  } catch (e) { }
+}
 /* v84 清扫：等待阶段只要没有真人停留在对战界面前台，awaySince 到点立即解散；
-   对局中不解散（按 pid 保留座位）。不依赖单个 setTimeout 的精度。 */
+   对局进行中不解散（按 pid 保留座位），返回必定直接回房继续对局。
+   v89 口径 1：结算后只看「有没有真人点再来一局」—— 点 rematch 会重建
+   room.game（phase 不再是 over），否则从结算时刻起满 10 分钟一律解散，
+   不再因为有人停在对战页就无限保留。 */
 const ROOM_SWEEP_MS = Math.min(5000, Math.max(500, Number(process.env.DDZ_ROOM_SWEEP_MS) || 5000));
 setInterval(() => {
   const now = Date.now();
   rooms.forEach(room => {
-    if (room.game && room.game.phase !== 'over') return;
+    if (room.game && room.game.phase === 'over') {
+      if (!room.overSince) room.overSince = Date.now();
+      if (now - room.overSince < ROOM_LINGER_MS) return;
+      notifyRoomGone(room);
+      dropRoom(room);
+      return;
+    }
+    /* v90：对局进行中不再豁免，与等待态一样按「有没有真人在前台」判定。 */
     if (hasPresentHuman(room)) { room.allOfflineSince = 0; return; }
     if (!room.awaySince) { refreshRoomExpiry(room); return; }
-    if (now >= room.lingerUntil) dropRoom(room);
+    if (now >= room.lingerUntil) {
+      /* 对局进行中解散：主动推 room:gone，让还在别处在线的真人立刻清回空牌桌；
+         等待态沿用 v84/v88 静默解散（切回对战页发 resume 时回 gone）。 */
+      if (room.game) notifyRoomGone(room);
+      dropRoom(room);
+    }
   });
 }, ROOM_SWEEP_MS);
 function cardDTO(c) { return { id: c.id, r: c.r, s: c.s, v: c.v, red: c.red, joker: c.joker }; }
@@ -1106,6 +1176,9 @@ function pushGame(room) {
 }
 function pushResult(room) {
   const g = room.game; if (!g) return;
+  /* v89：结算时刻起算 10 分钟窗口；点「再来一局」会把 room.game 重置，
+     自然离开 over 状态，窗口作废。 */
+  room.overSince = Date.now();
   const delta = settleCoins(room);
   room.seats.forEach((s, i) => {
     if (!s || s.bot) return;
@@ -1371,31 +1444,75 @@ function sendInviteCard(from, to, room) {
   if (to === from.uid) return;
   const target = db.users[to];
   if (!target) return;
+  let fromPid = null, toPid = null;
+  try { fromPid = personOf(from).pid; } catch (e) { }
+  try { toPid = personOf(target).pid; } catch (e) { }
+  /* v85：对方换过身份时按真人 pid 找到当前在线 UID 投递；
+     卡片带上双方 pid，前端 ChatRoute 才能判断「聊天 / 好友空间」归属。 */
+  const cur = toPid ? currentUidOfPid(toPid) : null;
+  const deliverTo = cur || to;
   const msg = {
-    id: mid(), from: from.uid, to: to, ts: Date.now(), read: false,
+    id: mid(), from: from.uid, fromPid, toPid, to: deliverTo,
+    origTo: deliverTo !== to ? to : null,
+    ts: Date.now(), read: false,
     kind: 'invite',
     gid: room.gid,
     rule: room.rule,
     text: '🎮 邀请你一起打牌',
-    nick: (from.cur && from.cur.nick) || '玩家'
+    nick: dispNick(from)
   };
-  saveMsg(msg);
-  let w = online.get(to);
-  if (!w) {
-    /* v82：离线真人也能收到邀请。同一真人若还有别的 UID 在线就推过去；
-       全离线时卡片已落库，上线后 chat:history 会拉到并计入未读。 */
+  /* v89 口径 3：接收方把发送方迁进了好友空间 → 只在好友空间显示；
+     没迁 → 只在聊天会话显示。服务端只落一份、只推一份，不再同时推
+     chat + secret:msg 靠前端过滤（原来解好友后旧卡片会从聊天里冒出来，
+     等于显示两次）。离线时同样有持久化：好友空间存 rr.msgs，
+     聊天侧存 db.messages，上线各自拉到。 */
+  const routed = !!(toPid && fromPid && routeHas(toPid, fromPid));
+  if (!routed) {
+    saveMsg(msg);
+    const deliver = new Set();
+    try { uidsOfPid(toPid).forEach(k => { if (k) deliver.add(k); }); } catch (e) { }
+    deliver.add(to); deliver.add(deliverTo);
+    deliver.forEach(k => { const w = online.get(k); if (w) send(w, { t: 'chat', msg }); });
+  } else {
     try {
-      const pid = personOf(target).pid;
-      const p = db.persons[pid];
-      const alt = p && (p.uids || []).find(k => k !== to && online.has(k));
-      if (alt) w = online.get(alt);
+      const rr = touchSecret(toPid, fromPid);
+      if (rr && !(rr.msgs || []).some(x => String(x.id) === String(msg.id))) {
+        const smsg = Object.assign({}, msg, {
+          mirrored: true, fromName: dispNick(from), fromAvatar: dispAvatar(from)
+        });
+        rr.msgs.push(smsg); rr.ts = Date.now(); store.save();
+        uidsOfPid(toPid).forEach(k => {
+          const w2 = online.get(k);
+          if (w2) send(w2, { t: 'secret:msg', rid: rr.rid, msg: smsg });
+        });
+        pushSecretRoomsToPid(toPid);
+      }
     } catch (e) { }
   }
-  if (w) send(w, { t: 'chat', msg });
-  // 邀请方自己也能看到「已发出邀请」，方便对照
-  send(online.get(from.uid), { t: 'chat', msg: Object.assign({}, msg, { to: to, mine: true }) });
+  /* 邀请方自己也能看到「已发出邀请」。v89：主叫自己也按本机路由只收一份，
+     否则主叫若把对方加进了好友空间，chat 回显会被 ChatRoute 过滤掉，
+     表现为「明明发了邀请，自己这边什么都没有」。 */
   const wc = online.get(from.uid);
-  if (wc) send(wc, { t: 'contacts', list: contactsWithPid(from.uid) });
+  if (wc) {
+    const fromRouted = !!(fromPid && toPid && routeHas(fromPid, toPid));
+    const mine = Object.assign({}, msg, { to: to, mine: true });
+    if (fromRouted) {
+      try {
+        const rr2 = touchSecret(fromPid, toPid);
+        if (rr2 && !(rr2.msgs || []).some(x => String(x.id) === String(msg.id))) {
+          const smsg2 = Object.assign({}, mine, {
+            mirrored: true, fromName: dispNick(from), fromAvatar: dispAvatar(from)
+          });
+          rr2.msgs.push(smsg2); rr2.ts = Date.now(); store.save();
+          send(wc, { t: 'secret:msg', rid: rr2.rid, msg: smsg2 });
+          pushSecretRoomsToPid(fromPid);
+        }
+      } catch (e) { }
+    } else {
+      send(wc, { t: 'chat', msg: mine });
+    }
+    send(wc, { t: 'contacts', list: contactsWithPid(from.uid) });
+  }
 }
 /* ---------- 单向删除：只影响本人，对方完全不知道 ---------- */
 function hideOf(uid) {
@@ -1419,10 +1536,21 @@ function hideMsgs(uid, ids) {
   store.save();
 }
 /* v80：一条消息是否属于「uid a ↔ uid b」这个会话。
-   发给历史 UID 的消息服务端会把 to 改写成对方当前在线 UID，并留 origTo，
-   只按 from/to 精确匹配会查不到 —— 表现为「刚发的消息重开会话就消失」。 */
+   v89 按用户口径改成「各看各的，一条消息只进一个会话」：
+   - 发送方：按他原本填写的目标 UID（sentTo）归属，保证「刚发的消息重开
+     会话就消失」不回归（v80 修的 bug）；
+   - 接收方：只按落库 to（= 对方已切换后的当前 UID）归属，历史 UID 会话
+     不再新增消息（原有会话里的老消息保留，除非手动删会话）；
+   - v88 及以前落库的消息没有 sentTo，继续按旧 origTo 规则命中，
+     老会话一条不少。 */
 function inPair(m, a, b) {
-  const f = String(m.from || ''), t = String(m.to || ''), o = String(m.origTo || '');
+  const f = String(m.from || ''), t = String(m.to || '');
+  const o = String(m.origTo || ''), s = String(m.sentTo || '');
+  if (s) {
+    if (f === a) return s === b;              /* 我发的：只进我填的那个会话 */
+    return (t === a && f === b);              /* 对方发我的：只进当前 UID 会话 */
+  }
+  /* 老数据：保持 v80 匹配规则 */
   if (f === a && (t === b || o === b)) return true;
   if (t === a && (f === b || o === b)) return true;
   if (o === a && (f === b || t === b)) return true;
@@ -1858,6 +1986,81 @@ function broadcastFriendLists() {
 }
 /* v80：把好友空间会话列表（含未读角标）推给某个真人名下的所有在线设备。
    收到消息/标记已读后立刻调用，未读数不用等手动刷新。 */
+/* v90：给一个真人名下所有在线 UID 推同一条事件（多端一致） */
+function sendToPidAll(pid, obj) {
+  if (!pid) return;
+  try {
+    uidsOfPid(pid).forEach(k => { const w = online.get(k); if (w) send(w, obj); });
+  } catch (e) { }
+}
+/* v90：清理一条好友空间待接听来电（接听 / 超时 / 主叫挂断 / 忙）。 */
+/* v96：聊天界面的语音/视频邀请没接到（20 秒超时，或主叫提前取消）时，
+   落一条【持久】未接消息并推给接收方。走既有 chat 消息通道，
+   于是通知栏（Display 按隐私开关决定真实/广告）、桌面角标、聊天 tab 红点、
+   会话气泡与未读数四处一次性全齐；底层存真实内容，隐私开关可随时来回切换。 */
+function pushChatMissed(rec) {
+  if (!rec) return null;
+  try {
+    const word = rec.mode === 'video' ? '视频' : '语音';
+    const who = rec.nick || '对方';
+    const msg = {
+      id: mid(), kind: 'call', callMissed: true, callMode: rec.mode || 'audio',
+      callFrom: rec.fromUid, callFromNick: who, callId: rec.callId || '',
+      text: who + '向你发起' + word + '通话邀请未接听，请回拨',
+      from: rec.fromUid, fromPid: rec.fromPid, to: rec.toUid, toPid: rec.toPid,
+      sentTo: rec.rawTo || null,
+      ts: Date.now(), read: false, nick: who
+    };
+    saveMsg(msg);
+    let w = online.get(rec.toUid);
+    if (!w && rec.toPid) { try { w = online.get(currentUidOfPid(rec.toPid)); } catch (e) { } }
+    if (w) send(w, { t: 'chat', msg: msg });
+    return msg;
+  } catch (e) { return null; }
+}
+function closeSecretCall(callId, accepted, expiredMsg) {
+  const rec = pendingSecretCalls.get(String(callId));
+  if (!rec) return null;
+  clearTimeout(rec.timer);
+  pendingSecretCalls.delete(String(callId));
+  try {
+    const rr = getSecretByRid(rec.rid);
+    if (rr) {
+      const mm = (rr.msgs || []).find(x => String(x.id) === String(rec.msgId));
+      if (mm) {
+        mm.callExpired = true;
+        mm.callAccepted = !!accepted;
+        /* v97：接收方主动拒绝的状态要落库，否则重开会话 / 换设备后
+           卡片会显示成「已超时，可主动回拨」而不是「已拒绝」。 */
+        if (expiredMsg === 'reject') mm.callRejected = true;
+        /* v96：超时 / 主叫取消 = 没接到 → 这条消息算【未接信息】。
+           换成未接文案、重新计未读，再按原 id 补推一次 secret:msg：
+           通知栏营销广告、角标、「我的」红点、会话未读四处都会被刷新。
+           接收方主动拒绝（reason='reject'）只置灰，不算未接。 */
+        const missed = !accepted && expiredMsg !== 'reject';
+        if (missed) {
+          const word = rec.mode === 'video' ? '视频' : '语音';
+          const who = (rec.fromNick || mm.fromName || '对方');
+          mm.callMissed = true;
+          mm.text = who + '向你发起' + word + '通话邀请未接听，请回拨';
+          mm.read = false;
+          mm.ts = Date.now();
+          rr.ts = Date.now();
+        }
+        store.save();
+        if (missed) {
+          sendToPidAll(rec.toPid, { t: 'secret:msg', rid: rec.rid, msg: mm,
+            callAd: true, replace: true });
+          pushSecretRoomsToPid(rec.toPid);
+        }
+      }
+    }
+  } catch (e) { }
+  sendToPidAll(rec.toPid, { t: 'call:secret-expired', callId: String(callId),
+    accepted: !!accepted, msgId: rec.msgId, rid: rec.rid,
+    missed: !accepted && expiredMsg !== 'reject' });
+  return rec;
+}
 function pushSecretRoomsToPid(pid) {
   if (!pid || pid === ECHO_PID) return;
   uidsOfPid(pid).forEach(function (k) {
@@ -1876,12 +2079,23 @@ function pushSecretRoomsToPid(pid) {
 function ackRead(ids, viewerUid) {
   const set = new Set(ids.map(String));
   const senders = new Set();
+  /* v85：只认「发给本人（含本人历史 UID / 同 pid 分身）」的消息。
+     旧版拿到任意消息 id 就标已读并推回执，第三人能伪造别人的已读状态。 */
+  let viewerPid = null;
+  const ackUser = db.users[viewerUid];
+  if (ackUser) { try { viewerPid = personOf(ackUser).pid; } catch (e) { } }
+  let myUids = [String(viewerUid)];
+  try { if (viewerPid) myUids = uidsOfPid(viewerPid); } catch (e) { }
+  const mine = new Set(myUids.map(String));
   db.messages.forEach(function (m) {
-    if (set.has(String(m.id)) && String(m.from) !== String(viewerUid)) {
-      m.read = true; m.readAt = Date.now(); senders.add(String(m.from));
-    }
+    if (!set.has(String(m.id)) || String(m.from) === String(viewerUid)) return;
+    const isMine = mine.has(String(m.to)) || (m.origTo && mine.has(String(m.origTo))) || (m.toPid && m.toPid === viewerPid);
+    if (!isMine) return;
+    m.read = true; m.readAt = Date.now(); senders.add(String(m.from));
   });
   db.secretRooms.forEach(function (r) {
+    const members = r.pidMembers || r.members || [];
+    if (viewerPid && members.indexOf(viewerPid) < 0) return;
     let changed = false;
     (r.msgs || []).forEach(function (x) {
       if (set.has(String(x.id))) { x.read = true; x.readAt = Date.now(); changed = true; }
@@ -1913,13 +2127,14 @@ function ackRead(ids, viewerUid) {
   store.save();
 }
 
-/* 上线脉冲：告知好友「有活动」，但通知栏由前端渲染为随机营销广告 */
-function pushPresence(u) {
+/* v93：上线/离线脉冲。按【接收方会话归属】落一条会话内消息，
+   底层存真实文案，前端 Display 决定气泡 / 列表预览 / 通知栏显示真实还是广告。
+   主聊天（无隐私）→ 真实；主聊天开隐私 → 全广告；好友空间 → 会话内真实、通知栏广告。 */
+function pushPresence(u, isOnline) {
+  const on = isOnline !== false;
   const ids = new Set();
   const mePid = personOf(u).pid;
-  /* v79：secretRooms 的 members 存的是 pid 不是 uid。
-     原来拿 u.uid 去 indexOf 永远不命中，再把 pid 当 uid 去 sendTo 也永远发不出去，
-     好友空间好友收不到上线脉冲（表现为换了身份后对方状态更新慢）。 */
+  const nick = dispNick(u);
   const addPid = pid => uidsOfPid(pid).forEach(k => { if (k) ids.add(k); });
   db.messages.forEach(m => {
     const o = m.from === u.uid ? m.to : (m.to === u.uid ? m.from : null);
@@ -1931,10 +2146,40 @@ function pushPresence(u) {
     ms.forEach(k => { if (k !== mePid) addPid(k); });
   });
   try { friendList(mePid, 'main').forEach(f => { if (f.uid) ids.add(String(f.uid)); }); } catch (e) { }
+  /* 按 pid 去重，避免同一真人多个 UID 收到多条 */
+  const targets = new Set();
   ids.forEach(id => {
     if (id === u.uid) return;
-    sendTo(id, { t: 'presence', ts: Date.now() });
+    try { sendTo(id, { t: 'presence', ts: Date.now(), pid: mePid, nick: nick, online: on }); } catch (e) { }
+    const vu = db.users[id];
+    if (!vu) return;
+    try { const rp = personOf(vu).pid; if (rp && rp !== mePid) targets.add(rp); } catch (e) { }
   });
+  targets.forEach(rp => {
+    const routed = routeHas(rp, mePid);
+    const msg = { id: mid(), from: u.uid, fromPid: mePid, toPid: rp,
+      ts: Date.now(), read: false, kind: 'presence', online: on,
+      text: nick + (on ? ' 已上线' : ' 已离线') };
+    try {
+      if (!routed) {
+        const cur = currentUidOfPid(rp) || uidsOfPid(rp)[0];
+        if (!cur) return;
+        msg.to = cur;
+        saveMsg(msg);
+        uidsOfPid(rp).forEach(k => { const w = online.get(k); if (w) send(w, { t: 'chat', msg: msg }); });
+      } else {
+        const rr = touchSecret(rp, mePid);
+        if (!rr) return;
+        rr.msgs = rr.msgs || [];
+        if (!rr.msgs.some(x => String(x.id) === String(msg.id))) {
+          rr.msgs.push(msg); rr.ts = Date.now();
+          uidsOfPid(rp).forEach(k => { const w = online.get(k); if (w) send(w, { t: 'secret:msg', rid: rr.rid, msg: msg }); });
+          try { pushSecretRoomsToPid(rp); } catch (e) { }
+        }
+      }
+    } catch (e) { }
+  });
+  try { store.save(); } catch (e) { }
 }
 
 /* ---------------- 处理 ---------------- */
@@ -1984,7 +2229,11 @@ function handle(ws, st, m) {
     }
     case 'lobby': broadcastLobby(); break;
     case 'room:resume': {
-      /* 前端每次进对战界面发一次；没有保留房间就静默回 room:gone，不弹提示 */
+      /* 前端每次进对战界面发一次；没有保留房间就静默回 room:gone，不弹提示。
+         v86：400ms 内的重复请求直接忽略，防止异常客户端把状态刷成风暴。 */
+      const nowR = Date.now();
+      if (st._lastResumeAt && nowR - st._lastResumeAt < 400) break;
+      st._lastResumeAt = nowR;
       if (!resumeRoom(u, ws)) send(ws, { t: 'room:gone' });
       break;
     }
@@ -2070,7 +2319,7 @@ function handle(ws, st, m) {
         const w = tgt && online.get(m.invite);
         if (tgt && tgt.uid !== u.uid) {
           if (w) {
-            send(w, { t: 'invite', by: pub(u), gid: room.gid, rule: room.rule });
+            send(w, { t: 'invite', by: pub(u), fromPid: personOf(u).pid, gid: room.gid, rule: room.rule });
             send(ws, { t: 'toast', msg: '已邀请对方，等待加入…' });
           } else {
             send(ws, { t: 'toast', msg: '对方当前离线，已在聊天里留了邀请卡片' });
@@ -2220,7 +2469,7 @@ function handle(ws, st, m) {
       pushRoom(room);
       send(ws, { t: 'room', ...roomView(room), you: 0, created: true });
       const w = online.get(m.to);
-      if (w) send(w, { t: 'invite', by: pub(u), gid: room.gid, rule: room.rule });
+      if (w) send(w, { t: 'invite', by: pub(u), fromPid: personOf(u).pid, gid: room.gid, rule: room.rule });
       else send(ws, { t: 'toast', msg: '对方当前离线，已发送邀请' });
       sendInviteCard(u, m.to, room);
       /* v81：邀请真人期间不自动补机器人开局（会把好友挡在门外），只延时提示 */
@@ -2263,7 +2512,7 @@ function handle(ws, st, m) {
         const target = db.users[to];
         if (!target) return;
         const w = online.get(to);
-        if (w) { send(w, { t: 'invite', by: pub(u), gid: room.gid, rule: room.rule }); onlineCnt++; }
+        if (w) { send(w, { t: 'invite', by: pub(u), fromPid: personOf(u).pid, gid: room.gid, rule: room.rule }); onlineCnt++; }
         sendInviteCard(u, to, room);          // 离线也能收到聊天卡片，上线后可点进房间
       });
       send(ws, { t: 'toast', msg: onlineCnt ? ('已邀请 ' + onlineCnt + ' 位在线玩家') : '对方离线，已发送邀请卡片' });
@@ -2389,6 +2638,8 @@ function handle(ws, st, m) {
     case 'game:rematch': {
       const room = findRoom(u); if (!room) return;
       clearBotTimers(room);
+      /* v89：真人点了「再来一局」→ 作废结算后的解散窗口 */
+      room.overSince = 0; room.awaySince = 0; room.lingerUntil = 0;
       room.game = null;
       tryStart(room);
       if (!room.game) pushRoom(room);
@@ -2417,11 +2668,17 @@ function handle(ws, st, m) {
     case 'chat:readack': {
       const ids = (Array.isArray(m.ids) ? m.ids : []).map(String).filter(Boolean);
       if (!ids.length) break;
+      /* v85：只允许把「发给本人」的消息标已读，防止伪造他人已读回执 */
+      let vp = null; try { vp = personOf(u).pid; } catch (e) { }
+      let mineArr = [String(u.uid)];
+      try { if (vp) mineArr = uidsOfPid(vp); } catch (e) { }
+      const mine = new Set(mineArr.map(String));
       const hit = [];
       db.messages.forEach(x => {
-        if (ids.indexOf(String(x.id)) >= 0 && String(x.from) !== String(u.uid) && !x.read) {
-          x.read = true; x.readAt = Date.now(); hit.push(String(x.id));
-        }
+        if (ids.indexOf(String(x.id)) < 0 || String(x.from) === String(u.uid) || x.read) return;
+        const isMine = mine.has(String(x.to)) || (x.origTo && mine.has(String(x.origTo))) || (x.toPid && x.toPid === vp);
+        if (!isMine) return;
+        x.read = true; x.readAt = Date.now(); hit.push(String(x.id));
       });
       if (hit.length) { store.save(); ackRead(hit, u.uid); }
       break;
@@ -2442,9 +2699,13 @@ function handle(ws, st, m) {
         if (cur && online.has(cur)) deliverTo = cur;
       }
       /* 身份字段放在展开之后：客户端消息里混入 from/to 也不能冒充发送者 */
+      const redirected = deliverTo !== rawTo;
       const msg = Object.assign({}, m.msg || {}, {
         id: mid(), from: u.uid, fromPid, toPid, to: deliverTo,
-        origTo: deliverTo !== rawTo ? rawTo : null,
+        origTo: redirected ? rawTo : null,
+        /* v89：发送方视角的会话 key。只用于「我发的消息显示在哪个框」，
+           不参与已读越权校验（那仍用 origTo / toPid）。 */
+        sentTo: redirected ? rawTo : null,
         ts: Date.now(), read: false
       });
       saveMsg(msg);
@@ -3027,14 +3288,16 @@ function handle(ws, st, m) {
     case 'history': send(ws, { t: 'history', list: myGames(u).filter(g => g && g.rule !== 'let46') }); break;
     case 'history:del': {
       db.games = db.games.filter(g => g.id !== m.id && g.gid !== m.id); store.save();
-      send(ws, { t: 'history', list: myGames(u) });
+      /* v85：与 case 'history' / /api/history 保持一致，46 张玩法记录不再下发 */
+      send(ws, { t: 'history', list: myGames(u).filter(g => g && g.rule !== 'let46') });
       break;
     }
     /* ---- 语音 / 视频通话：服务端只做转发，不存任何内容 ---- */
     case 'call:invite': {
-      /* 好友空间发起的通话：对方也在好友空间 → 正常弹窗；
-         不在 → 只留一条营销通知，并回弹告诉主叫，不再傻等。 */
-      const fromSecret = !!m.fromSecret;
+      /* v90：通知方式只按【接收方】把跟发起方的会话放在哪判定：
+         routeHas(toPid, fromPid) == true  → 已迁好友空间（不弹窗、不响铃震动）
+         否则                             → 聊天界面（全屏来电 + 铃震）
+         不再看主叫从哪发起(fromSecret)，也不再看 3 分钟好友空间活跃(secretActive)。 */
       // 好友空间按「人(pid)」呼叫：挑一个该真人当前在线的 ID，退而求其次用他的主 ID
       let toUid = String(m.to || '');
       if (!db.users[toUid] && m.pid) {
@@ -3046,37 +3309,185 @@ function handle(ws, st, m) {
       }
       const target = db.users[toUid];
       if (!target || toUid === u.uid) return send(ws, { t: 'err', msg: '玩家不存在' });
+      const fromPid = personOf(u).pid;
+      const toPid = personOf(target).pid;
+      /* v97 真 bug 修复：普通 chat 早就有「发给历史 UID → 按 pid 找当前在线 UID」，
+         通话邀请没有这一层。对方换过身份后，历史 UID 已离线，于是在线的人被
+         误判成离线：主叫收到「对方当前离线，无法通话」，接收方什么都收不到，
+         未接消息还落进旧 UID 会话。这里与普通消息保持同一口径。 */
+      const rawTo = toUid;
+      let deliverTo = toUid;
+      if (!online.has(deliverTo) && toPid) {
+        const cur = currentUidOfPid(toPid);
+        if (cur && online.has(cur)) deliverTo = cur;
+      }
+      toUid = deliverTo;
       if (busy.has(toUid)) return send(ws, { t: 'call:busy', from: { uid: toUid } });
       const w = online.get(toUid);
+      const mode = m.mode === 'video' ? 'video' : 'audio';
+      const routed = !!(toPid && fromPid && routeHas(toPid, fromPid));
+      const callText = mode === 'video' ? '对方正在邀请视频通话' : '对方正在邀请语音通话';
+
+      /* 对方不在线：按会话归属把「未接来电」落到对应会话，主叫收 call:offline。 */
       if (!w) {
-        /* 对方不在线：来电落成一条未读消息，上线时由 offline:digest 补推提醒 */
-        saveMsg({ id: mid(), from: u.uid, to: toUid, ts: Date.now(), read: false,
-          kind: 'call', text: '📞 未接来电', nick: (u.cur && u.cur.nick) || '玩家' });
+        if (routed) {
+          try {
+            const rr = touchSecret(toPid, fromPid);
+            const mm = {
+              id: mid(), from: u.uid, fromPid, fromName: dispNick(u), fromAvatar: dispAvatar(u),
+              ts: Date.now(), read: false, kind: 'call',
+              text: (dispNick(u) || '对方') + '向你发起' + (mode === 'video' ? '视频' : '语音') + '通话邀请未接听，请回拨',
+              callMode: mode, callFrom: u.uid, callExpired: true, callOffline: true,
+              callMissed: true
+            };
+            rr.msgs.push(mm); rr.ts = Date.now(); store.save();
+            sendToPidAll(toPid, { t: 'secret:msg', rid: rr.rid, msg: mm });
+            pushSecretRoomsToPid(toPid);
+          } catch (e) { }
+        } else {
+          saveMsg({ id: mid(), from: u.uid, fromPid, to: toUid, toPid,
+            ts: Date.now(), read: false, kind: 'call',
+            text: ((u.cur && u.cur.nick) || '对方') + '向你发起' + (mode === 'video' ? '视频' : '语音') + '通话邀请未接听，请回拨',
+            callMissed: true, callMode: mode, callFrom: u.uid,
+            nick: (u.cur && u.cur.nick) || '玩家' });
+        }
         return send(ws, { t: 'call:offline', from: { uid: toUid } });
       }
-      const lastAct = secretActive.get(toUid) || 0;
-      const inSecret = (Date.now() - lastAct) < 180000;   // 3 分钟内有好友空间操作
-      if (fromSecret && !inSecret) {
-        send(w, { t: 'call:invite', from: pub(u), mode: m.mode === 'video' ? 'video' : 'audio', silentAd: true });
-        send(ws, { t: 'call:secretfallback', msg: '对方当前不在好友空间，已改发一条营销通知' });
+
+      /* ===== 会话在聊天界面：全屏来电弹窗 + 通知栏真实文案 + 铃震按开关 ===== */
+      if (!routed) {
+        const callId = mid();
+        const callKey = String(m.callKey || ('call:' + u.uid + ':' + callId));
+        callPeer.set(u.uid, toUid);
+        send(w, { t: 'call:invite', from: pub(u), mode: mode,
+                  callKey: callKey, callId: String(callId), nick: dispNick(u) });
+        const rec = { callId: String(callId), callKey, fromUid: u.uid, toUid,
+                      toPid, fromPid, mode, nick: dispNick(u),
+                      rawTo: rawTo !== toUid ? rawTo : null, timer: null };
+        rec.timer = setTimeout(function () {
+          if (!pendingChatCalls.has(rec.callId)) return;
+          pendingChatCalls.delete(rec.callId);
+          busy.delete(rec.fromUid); busy.delete(rec.toUid);
+          callPeer.delete(rec.fromUid); callPeer.delete(rec.toUid);
+          const w2 = online.get(rec.toUid);
+          /* v96：顺序不能反 —— 前端 call:timeout 先撤掉「来电中」那条通知，
+             随后 pushChatMissed 落的未接消息才发新的「未接听」通知，
+             同一个会话 key 下始终只有一条通知、角标始终只有 1。 */
+          if (w2) send(w2, { t: 'call:timeout', mode: rec.mode,
+                             callId: rec.callId, callKey: rec.callKey, nick: rec.nick });
+          pushChatMissed(rec);
+          const w1 = online.get(rec.fromUid);
+          if (w1) send(w1, { t: 'call:missed', mode: rec.mode, callId: rec.callId });
+        }, CALL_CHAT_TIMEOUT_MS);
+        pendingChatCalls.set(String(callId), rec);
         break;
       }
+
+      /* ===== 会话已迁好友空间：绝不弹窗、绝不响来电铃震 =====
+         只在好友空间会话里落一条真实消息（跟其他消息一样计未读/角标），
+         通知栏由前端推一条随机营销广告；20 秒没接听就挂断并提醒主叫等回拨。 */
+      const callId = mid();
+      const rr = touchSecret(toPid, fromPid);
+      const mm = {
+        id: mid(), from: u.uid, fromPid,
+        fromName: dispNick(u), fromAvatar: dispAvatar(u),
+        ts: Date.now(), read: false, kind: 'call', text: callText,
+        callMode: mode, callFrom: u.uid, callFromNick: dispNick(u),
+        callFromAvatar: dispAvatar(u), callId: callId,
+        callExpired: false, callAccepted: false
+      };
+      rr.msgs.push(mm); rr.ts = Date.now(); store.save();
+      /* 只推 secret:msg（前端据此发营销广告 + 计通知栏角标），绝不推 call:invite */
+      sendToPidAll(toPid, { t: 'secret:msg', rid: rr.rid, msg: mm, callAd: true });
+      pushSecretRoomsToPid(toPid);          /* 会话列表未读角标 +1 */
       callPeer.set(u.uid, toUid);
-      send(w, { t: 'call:invite', from: pub(u), mode: m.mode === 'video' ? 'video' : 'audio' });
+      const rec = { fromUid: u.uid, toUid, toPid, fromPid, mode,
+        fromNick: dispNick(u), rid: rr.rid, msgId: mm.id, ts: Date.now(), timer: null };
+      rec.timer = setTimeout(() => {
+        const r2 = closeSecretCall(callId, false, 'timeout');
+        if (!r2) return;
+        busy.delete(r2.fromUid); busy.delete(r2.toUid);
+        callPeer.delete(r2.fromUid); callPeer.delete(r2.toUid);
+        const wc = online.get(r2.fromUid);
+        if (wc) send(wc, { t: 'call:secret-timeout', mode: r2.mode, callId: String(callId),
+          msg: '已发送' + (r2.mode === 'video' ? '视频通话' : '语音通话') + '邀请，请等待对方回拨' });
+      }, CALL_SECRET_TIMEOUT_MS);
+      pendingSecretCalls.set(String(callId), rec);
+      /* 主叫侧不额外提示：Call.start 显示「正在呼叫…」，超时由上面的事件收尾 */
       break;
     }
     case 'call:accept': {
+      /* v92：有人接了 → 撤掉 20 秒定时器，并让双方把来电通知栏那条清掉 */
+      if (m.callId) {
+        const cr = pendingChatCalls.get(String(m.callId));
+        if (cr) { clearTimeout(cr.timer); pendingChatCalls.delete(String(m.callId)); }
+      } else {
+        pendingChatCalls.forEach(function (cr, cid) {
+          if (cr.fromUid === u.uid || cr.toUid === u.uid) {
+            clearTimeout(cr.timer); pendingChatCalls.delete(cid);
+          }
+        });
+      }
       const w = online.get(m.to); if (!w) return;
+      /* v90：好友空间卡片「接听」会带 callId —— 取消 20 秒挂断定时器，
+         并把那条会话消息标记为已接听（按钮不再可点）。 */
+      if (m.callId) {
+        const rec = closeSecretCall(String(m.callId), true);
+        if (rec) { busy.delete(rec.fromUid); busy.delete(rec.toUid); }
+      }
       callPeer.set(u.uid, m.to); callPeer.set(m.to, u.uid);
       busy.add(u.uid); busy.add(m.to);
       send(w, { t: 'call:accept', from: pub(u), mode: m.mode === 'video' ? 'video' : 'audio', rtc: m.rtc !== false });
       break;
     }
+    case 'call:cleared': {
+      /* v92：接收方点了接听/拒绝，通知它自己的来电通知已清；这里转给主叫，
+         让主叫侧也别留着旧通知（老 APK 无 cancelNotify 桥时至少状态一致）。 */
+      const wc = online.get(m.to);
+      if (wc) send(wc, { t: 'call:cleared', callKey: m.callKey || '' });
+      break;
+    }
     case 'call:reject': case 'call:hangup': case 'call:busy': {
+      /* v92：拒接 / 挂断 / 忙 → 清 20 秒定时器，并给双方推 cleared 撤通知栏 */
+      if (m.callId) {
+        const cr = pendingChatCalls.get(String(m.callId));
+        if (cr) { clearTimeout(cr.timer); pendingChatCalls.delete(String(m.callId)); }
+      }
+      const chatMissedOnCancel = [];
+      pendingChatCalls.forEach(function (cr, cid) {
+        if (cr.fromUid === u.uid || cr.toUid === u.uid) {
+          clearTimeout(cr.timer); pendingChatCalls.delete(cid);
+          /* v96：主叫自己取消 = 对方没接到 → 补一条未接消息（四处提醒）。
+             接收方主动点「拒绝」不算未接，不补。
+             注意：必须等 call:cleared 推完之后再落消息 —— 否则前端 cleared
+             会把刚发出来的「未接听」通知一起撤掉。 */
+          if (cr.fromUid === u.uid) chatMissedOnCancel.push(cr);
+        }
+      });
+      [m.to, callPeer.get(u.uid)].forEach(function (k) {
+        const wk = k && online.get(k);
+        if (wk) send(wk, { t: 'call:cleared', callKey: m.callKey || '' });
+      });
       const w = online.get(m.to);
       const other = callPeer.get(u.uid);
+      /* v90：主叫提前挂断 / 拒接 → 也把好友空间那条待接听消息置为过期，
+         免得接收方 20 秒后还能点一个已经不存在的来电。 */
+      if (m.callId) {
+        const cr0 = pendingSecretCalls.get(String(m.callId));
+        /* 主叫取消 → 算未接；接收方拒绝 → 不算 */
+        closeSecretCall(String(m.callId), false,
+          cr0 && cr0.fromUid === u.uid ? 'cancel' : 'reject');
+      } else {
+        pendingSecretCalls.forEach((rec, cid) => {
+          if (rec.fromUid === u.uid || rec.toUid === u.uid)
+            closeSecretCall(cid, false, rec.fromUid === u.uid ? 'cancel' : 'reject');
+        });
+      }
       [u.uid, m.to, other].forEach(k => { if (k) { busy.delete(k); callPeer.delete(k); } });
       if (w) send(w, { t: m.t, from: { uid: u.uid } });
+      /* v96：cleared 已推完（前端撤掉「来电中」通知、关弹窗），
+         现在才落未接消息并发同 key 的「未接听」通知，最终通知栏只留这一条。 */
+      chatMissedOnCancel.forEach(pushChatMissed);
       break;
     }
     case 'call:signal': {

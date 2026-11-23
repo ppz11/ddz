@@ -1,0 +1,53 @@
+v89 自检结果（对 ddz-v89.zip 解压本体复跑）
+================================================
+环境：隔离端口 + 空库 + 真 server.js + 真 ws + 真实 Chromium
+注入：DDZ_ROOM_LINGER_MS=1500 DDZ_ROOM_SWEEP_MS=500（仅测试）
+     shared/ai.js thinkTime 仅测试副本临时压到 30ms，发布包未动
+
+[1] JS 语法   : public/server/shared/scripts 全部 node --check -> 0 失败
+[2] 包差异    : 相对 v88 只有 3 个既有文件变化 + 2 个新增文档
+               shared/*、其余前端 JS、Java、workflow 逐字节一致
+[3] 版本      : content="v89"
+
+--- 口径综合验证（真 WS，25 PASS / 0 FAIL）---
+T1 /api/me 顶层 coins 是数字 / uid 正确 / 保留 me / 与 login 一致     4/4
+T2 拿到对方 pid / B 把 A 迁进好友空间                                  2/2
+   已迁好友空间：好友空间 1 张卡片、聊天侧 0 张                        2/2
+   未迁好友空间：聊天 1 张卡片、好友空间 0 张                          2/2
+   解好友后聊天里不冒出旧卡片                                          1/1
+T3 reroll 换 UID 且 pid 不变                                          1/1
+   发送方旧 UID 会话看到新消息 / 当前 UID 会话不重复                   2/2
+   接收方新 UID 会话收到 / 原有会话老消息保留 / 落库带 sentTo           3/3
+T4 两局完整跑到 result                                                 2/2
+   结算后不点再来一局 -> 解散并推 room:gone / 旧房号无法加入            3/3
+   点再来一局 -> 重新发牌(phase=bid) / 不会被解散                       2/2
+
+--- 结算后解散的前端 UI（真 Chromium，6 PASS / 0 FAIL）---
+PASS 完整一局跑到 result / 剩牌结算浮层出现
+PASS 服务端推 room:gone / 清回空牌桌(Game.gid=null, 空态显示)
+PASS 剩牌与结算浮层不残留（v89 连带修复）/ JS 异常 0
+
+--- 回归 ---
+PASS v88 全场景 16/16（解散/离开/回前台/5 页面消息量/完整一局）
+PASS v87 浏览器复查 10/10（牌面轮询/冷却/commitFace/gameKey/CSS）
+PASS 端到端 WS 12/12
+PASS 完整一局到结算/金币/战绩 10/10
+PASS 回环复现 1.2s -> game=3 room=4（v85 是 39573 条）
+PASS 页面 JS 异常 0
+
+--- 第一轮两条 FAIL 的甄别（都是断言写错，非产品 bug）---
+contacts 列表不含自己，测试却想从自己的 contacts 里取自己 pid -> 改从对方列表取
+reroll 会换 token，测试仍用旧 token 调 /api/me -> 改用新 token 并对比新旧 uid 的 pid
+
+--- 通话邀请现状核对（真 WS，8 PASS / 0 FAIL，未改代码）---
+PASS ① 聊天界面发起 -> 被叫正常来电、主叫无 fallback
+PASS ② 好友空间发起 + 被叫没活跃 -> 被叫 silentAd、主叫收到营销通知 fallback
+PASS ③ B 已把 A 迁进好友空间（route:list 实证）但没 secret: 操作 -> 仍被降级
+PASS ④ B 发 secret:rooms 激活后 -> 恢复正常来电
+结论：判定依据是「3 分钟内好友空间活跃」而非「会话是否已迁好友空间」，
+     前台时 silentAd 分支实际一条提示都没有。详见文档第二节，等用户定。
+
+--- 未改 / 待确认 ---
+通话邀请：只做源码核对 + 真 WS 行为确认，未改代码。详见文档第二节。
+对局进行中：保持 v85 口径一律不解散（比用户口径更宽松），见文档第三节。
+真机 / GitHub runner 未实跑。

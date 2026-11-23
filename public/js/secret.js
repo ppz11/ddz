@@ -89,7 +89,7 @@ window.Secret = (function () {
       typing = false; blurInput();
       if (mode === 'set') App.toast('暗号已设置');
       openShell();
-      if (m.rooms) renderRooms(m.rooms);
+      if (m.rooms) renderRooms(m.rooms, true);   /* v90：解锁进入是主动行为，强制画列表 */
       try { if (window.__ddzStartMotion) window.__ddzStartMotion(); } catch (e) { }
     });
     Net.on('secret:bad', function () {
@@ -142,8 +142,37 @@ window.Secret = (function () {
       renderSMsgs();
     });
     Net.on('secret:msg', function (m) {
-      /* 好友空间的消息同样在通知栏推营销广告，绝不显示真实内容 */
-      try { if (m.msg && !isMineMsg(m.msg)) Notifier.notifyIfHidden('smsg:' + (m.msg.id || (m.rid + m.msg.ts))); } catch (e) { }
+      /* v90：好友空间来电卡片 —— 一定不能弹窗、不能响来电铃震。
+         只强制推【一条随机营销广告】到通知栏（铃震按「新消息提示音/震动」设置），
+         并且跟其他消息一样把软件角标 +1；会话里那条真实消息由下面正常入列、
+         由服务端 pushSecretRoomsToPid 计未读。Sfx.msg() 也跳过，避免任何响动。 */
+      var nm0 = (m && m.msg) || {};
+      var isCallAd = !!(m && m.callAd && nm0.kind === 'call' && !isMineMsg(nm0));
+      /* v92：会话在好友空间 → 通知栏永远只显示一条随机营销广告，
+         不管前台后台；铃震按「新消息提示音/震动」。按 rid 归并成同一 key，
+         打开会话时一次性取消。真实内容绝不进通知栏。 */
+      try {
+        if (m.msg && !isMineMsg(m.msg)) {
+          Notifier.notifyAd('secret:' + String(m.rid), 'smsg:' + (m.msg.id || (m.rid + m.msg.ts)));
+          /* v97：该会话正开着且页面可见 = 用户已经在看，通知栏/角标立刻自动消除，
+             「我的」红点也不该再亮（Q3=A 是「点进好友空间后红点消失」，
+             会话都开着了自然早该消失）。铃震已由 emit 播过，不受影响。 */
+          var sOpen = false;
+          try {
+            var sb = document.getElementById('s-msgs');
+            sOpen = !!(sb && sb.offsetParent !== null && curRid === m.rid &&
+                       document.visibilityState === 'visible');
+          } catch (e3) { }
+          if (sOpen) {
+            try { Notifier.cancelByKey('secret:' + String(m.rid)); } catch (e4) { }
+            /* 会话都开着了，Q3=A 的「进好友空间即清红点」也该生效 */
+            try { App.setMeDot(false); } catch (e5) { }
+          } else {
+            /* v93 Q3=A：好友空间来消息 →「我的」tab 亮红点 */
+            try { App.setMeDot(true); } catch (e2) { }
+          }
+        }
+      } catch (e) { }
       if (m.rid === curRid) {
         /* 同一条只显示一次：重连/多端在线会重复推，自己发出去的也会被回推一次 */
         var nm = m.msg || {}, dup = false;
@@ -152,14 +181,32 @@ window.Secret = (function () {
           if ((nm.id && String(x.id) === String(nm.id)) ||
               (x.ts === nm.ts && x.kind === nm.kind && String(x.from) === String(nm.from))) { dup = true; break; }
         }
-        if (!dup) { msgs.push(nm); renderThread(); }
-        /* v80：看见即已读（图片/视频/文件不用点开大图），回执按 pid 推给发送方 */
-        if (!isMineMsg(nm) && nm.id) {
-          try { Net.send({ t: 'secret:readack', rid: m.rid, ids: [String(nm.id)] }); } catch (e) { }
-        }
-        Sfx.msg();
+        /* v96：服务端在来电超时时会按【同一个 id】重推这条消息（replace:true），
+           文案换成「未接听，请回拨」并重新计未读。这里必须替换而不是跳过，
+           否则会话里还停留在「正在邀请」、按钮也不会消失。 */
+        if (m.replace) {
+          var replaced = false;
+          msgs.forEach(function (x, i) {
+            if (x && nm.id && String(x.id) === String(nm.id)) { msgs[i] = nm; replaced = true; }
+          });
+          if (!replaced) msgs.push(nm);
+          renderSMsgs(); renderThread();
+        } else if (!dup) { msgs.push(nm); renderThread(); }
+        /* v92：不再立刻 readack —— 气泡滚进可视区才算已读，见 observeSVisible() */
       }
-      else Sfx.msg();
+      /* 铃震已由原生 notifyMsgEx 统一播，应用内不再 Sfx.msg，避免双响 */
+    });
+    /* v90：20 秒没接听（或主叫提前挂断）→ 卡片置灰，不弹任何窗口 */
+    Net.on('call:secret-expired', function (m) {
+      var hit = false;
+      msgs.forEach(function (x) {
+        if (x && x.callId && String(x.callId) === String(m && m.callId)) {
+          x.callExpired = true; x.callAccepted = !!(m && m.accepted); hit = true;
+          /* v96：兜底 —— 即使 replace 包丢了，卡片也要变成未接态、按钮消失 */
+          if (m && m.missed) x.callMissed = true;
+        }
+      });
+      if (hit && m && m.rid === curRid) renderSMsgs();
     });
     Net.on('secret:invited', function (m) { Notifier.notifyIfHidden('invite:' + (m.rid || Date.now())); });
     bindPanic();
@@ -359,6 +406,9 @@ window.Secret = (function () {
   }
 
   function openShell() {
+    /* v93 Q3=A：点进好友空间，「我的」红点自动消失。
+       Q2=A：角标和通知栏广告仍要打开那条【具体会话】才清，这里不动。 */
+    try { App.setMeDot(false); } catch (e) { }
     try { Net.send({ t: 'bot:level' }); } catch (e) {}
     if (root) { root.style.display = ''; root.style.visibility = ''; startIdle(); return; }
     root = document.createElement('div');
@@ -558,9 +608,14 @@ window.Secret = (function () {
     return 'sk_' + [String(me), String(pid)].sort().join('_');
   }
 
-  function renderRooms(list) {
+  /* v90 全功能矩阵扫出的真 bug：服务端推 secret:rooms / loc:state 时
+     会无条件重绘整个 #s-body（会话列表），把刚打开的会话视图整片冲掉 ——
+     表现是「点进好友空间会话，消息区是空的 / 一闪就退回列表」。
+     被动推送一律不重绘列表；只有用户主动返回列表 / 解锁进入时才强制重绘。 */
+  function renderRooms(list, force) {
     rooms = list || [];
     var b = document.getElementById('s-body'); if (!b) return;
+    if (!force && document.getElementById('s-msgs')) return;
     var head =
       /* 机器人难度：设完在服务端生效，所有人面对的机器人水平一致 */
       '<div class="srow">' +
@@ -1057,9 +1112,37 @@ window.Secret = (function () {
     });
   }
 
-  function openThread(rid) { sUnreadDividerId = ''; curRid = rid || 'friend'; Net.send({ t: 'secret:msgs', rid: curRid }); }
+  function openThread(rid) {
+    sUnreadDividerId = ''; curRid = rid || 'friend';
+    /* v92：查看消息后通知栏那条广告 + 软件角标自动消除 */
+    try { Notifier.cancelByKey('secret:' + String(curRid)); } catch (e) { }
+    Net.send({ t: 'secret:msgs', rid: curRid });
+  }
+  /* v92：好友空间同样「滚到可视区才算已读」 */
+  var __sVisObs = null;
+  function observeSVisible() {
+    var box = document.getElementById('s-msgs');
+    if (!box || typeof IntersectionObserver === 'undefined') return;
+    try { if (__sVisObs) __sVisObs.disconnect(); } catch (e) { }
+    __sVisObs = new IntersectionObserver(function (entries) {
+      var ids = [];
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        var id = en.target && en.target.getAttribute('data-id');
+        if (!id) return;
+        var m = msgs.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!m || m.read || isMineMsg(m)) return;
+        m.read = true; ids.push(String(id));
+      });
+      if (ids.length && curRid) {
+        try { Net.send({ t: 'secret:readack', rid: curRid, ids: ids }); } catch (e) { }
+      }
+    }, { root: box, threshold: 0.35 });
+    box.querySelectorAll('.msg[data-id]').forEach(function (el) { __sVisObs.observe(el); });
+  }
   function uidOf(u) { return typeof u === 'string' ? u : (u && u.uid); }
   function lastText(m) {
+    if (m.kind === 'call') return m.callMissed ? '通话邀请未接听，请回拨' : '[通话邀请]';
     if (m.kind === 'text') return m.text;
     if (m.kind === 'image') return '[图片]';
     if (m.kind === 'video') return '[视频]';
@@ -1166,7 +1249,7 @@ window.Secret = (function () {
     peeking = true;
     Net.send({ t: 'secret:status' });
     var b = document.getElementById('s-body');
-    if (b) renderRooms(rooms);
+    if (b) renderRooms(rooms, true);   /* v90：用户主动返回列表，强制重绘 */
   }
 
   /* ---------- 私密空间表情面板（真实贴纸 / Emoji，不再是文字列表） ---------- */
@@ -1367,6 +1450,34 @@ window.Secret = (function () {
           esc(m.name || '文件') + '</span>' +
           (m.size ? '<span style="opacity:.6;font-size:11px">' + sz(m.size) + '</span>' : '') + '</div>';
       }
+      else if (m.kind === 'call') {
+        /* v90：好友空间来电卡片（不是弹窗）。20 秒内有「接听」，超时/已接后只留文字。 */
+        var mineCall = mine;
+        /* v92 用户确认：会话已迁好友空间时，【通知栏】只发营销广告、
+           绝不泄露真实内容；但会话里这张来电卡片保持真实文案和「接听」按钮，
+           否则 20 秒内无法接听，好友空间也没法正常聊天。 */
+        var cword = (m.callMode === 'video' ? '视频' : '语音');
+        var ctext = mineCall
+          ? (m.callMissed ? '你发起的' + cword + '通话未被接听' : '已邀请对方' + cword + '通话')
+          : esc(m.text || '对方正在邀请语音通话');
+        var canAccept = !mineCall && m.callId && !m.callExpired && !m.callAccepted &&
+                        !m.callOffline && !m.callMissed;
+        body = '<div style="min-width:150px">' +
+          '<div style="font-size:13px;line-height:1.5">' + ctext + '</div>' +
+          (canAccept
+            ? '<div class="row" style="margin-top:8px;gap:8px">' +
+              '<button class="btn ghost" data-callreject="1" data-callid="' + esc(m.callId) +
+              '" data-from="' + esc(m.callFrom || '') +
+              '" style="padding:6px 14px;font-size:12px">拒绝</button>' +
+              '<button class="btn jade" data-callaccept="1" data-callid="' + esc(m.callId) +
+              '" data-from="' + esc(m.callFrom || '') + '" data-mode="' + esc(m.callMode || 'audio') +
+              '" style="padding:6px 14px;font-size:12px">接听</button></div>'
+            : '<div style="margin-top:5px;font-size:11px;opacity:.65">' +
+              (m.callRejected ? '已拒绝' : (m.callAccepted ? '已接听'
+                : (m.callMissed ? '未接听，可主动回拨'
+                : (m.callOffline ? '未接来电' : '已超时，可主动回拨')))) + '</div>') +
+          '</div>';
+      }
       else body = esc(m.text);
       var mpick = sSelMode === 'msg'
         ? '<div class="pick' + (sSelMsgs.has(String(m.id)) ? ' on' : '') + '" data-smpick="' + m.id + '"></div>'
@@ -1380,6 +1491,7 @@ window.Secret = (function () {
          (mine ? '<div class="rd' + (m.read ? ' yes' : '') + '">' + (m.read ? '已读' : '未读') + '</div>' : '') +
          '</div></div>';
     }).join('');
+    try { observeSVisible(); } catch (e) { }   /* v92：气泡滚进可视区才算已读 */
     box.querySelectorAll('[data-smpick]').forEach(function (bt) {
       bt.onclick = function (e) { e.stopPropagation(); toggleSMsg(bt.dataset.smpick); };
     });
@@ -1413,6 +1525,33 @@ window.Secret = (function () {
       });
     });
     paintMsgSel();
+    /* v90：卡片「接听」→ 不弹邀请窗口，直接进通话中界面 */
+    box.querySelectorAll('[data-callaccept]').forEach(function (bt) {
+      bt.onclick = function (ev) {
+        ev.stopPropagation();
+        if (bt.disabled) return;
+        bt.disabled = true;
+        try {
+          Call.acceptSecret({ callId: bt.dataset.callid, from: bt.dataset.from, mode: bt.dataset.mode });
+        } catch (e) { }
+      };
+    });
+    /* v93：好友空间来电卡片「拒绝」→ 清服务端 20 秒定时器、撤通知栏广告，
+       主叫看到真实「对方拒绝了通话」；卡片本地置灰。 */
+    box.querySelectorAll('[data-callreject]').forEach(function (bt) {
+      bt.onclick = function (ev) {
+        ev.stopPropagation();
+        if (bt.disabled) return;
+        bt.disabled = true;
+        try { Net.send({ t: 'call:reject', to: bt.dataset.from,
+                         callId: bt.dataset.callid, callKey: bt.dataset.callid }); } catch (e) { }
+        try { Notifier.cancelByKey('secret:' + String(curRid)); } catch (e) { }
+        try {
+          msgs.forEach(function (x) { if (x && String(x.callId) === String(bt.dataset.callid)) x.callRejected = true; });
+          renderSMsgs();
+        } catch (e) { }
+      };
+    });
     box.querySelectorAll('[data-p]').forEach(function (e) { e.onclick = function () { playSAudio(e.dataset.p); }; });
     /* 图片 / 视频缩略图：先取 blob 再显示，点开用统一查看器看大图 */
     box.querySelectorAll('.thumb').forEach(function (th) {
@@ -1598,7 +1737,8 @@ window.Secret = (function () {
     __favRender: function (m) { renderFav(m); },
     rooms: function () { return rooms; },
     peek: function () { peeking = true; Net.send({ t: 'secret:status' }); },
-    pullState: pullState, exitSel: exitSSel, otherOf: function (uid) { return null; } };
+    pullState: pullState, exitSel: exitSSel, otherOf: function (uid) { return null; },
+    __refresh: function () { try { if (document.getElementById('s-msgs')) renderSMsgs(); } catch (e) { } } };
 
   /* ---------------- 多选删除（私密空间） ---------------- */
   function sBarHtml(kind) {

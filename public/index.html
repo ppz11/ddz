@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-ver="v80">
 <head>
 <meta charset="utf-8">
-<meta name="ddz-build" content="v84">
+<meta name="ddz-build" content="v100">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#061f18">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,7 +11,7 @@
 <title>PP斗地主</title>
 <link rel="icon" href="/icon-512.png">
 <link rel="apple-touch-icon" href="/icon-512.png">
-<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/app.css?v=v100">
 </head>
 <body>
 <div id="app">
@@ -170,7 +170,7 @@
           <button class="railbtn" id="btn-table-chat" title="聊天">✍</button>
         </div>
         <div class="ruletip hidden" id="rule-tip"></div>
-        <div class="tchat hidden" id="tchat"></div>
+        <div class="tchat hidden" id="tchat" style="display:none!important"></div>
       </section>
 
       <!-- 创建房间 -->
@@ -287,7 +287,7 @@
       <div class="tab on" data-p="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>大厅</span></div>
       <div class="tab" data-p="play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="12" height="16" rx="2"/><rect x="9" y="2" width="12" height="16" rx="2" fill="currentColor" opacity=".25"/></svg><span>对战</span></div>
       <div class="tab" data-p="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-8 8H8l-4 3v-5.5A8 8 0 0 1 13 4a8 8 0 0 1 8 8z"/></svg><span>聊天</span><i class="dot hidden" id="chat-dot">0</i></div>
-      <div class="tab" data-p="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg><span>我的</span></div>
+      <div class="tab" data-p="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg><span>我的</span><i class="dot hidden" id="me-dot">0</i></div>
     </nav>
   </div>
 
@@ -298,22 +298,23 @@
   <div id="big-sticker" class="big-sticker hidden"></div>
 </div>
 
-<script src="/shared/engine.js"></script>
-<script src="/shared/ads.js"></script>
-<script src="/js/avatar.js"></script>
-<script src="/js/stickers.js"></script>
-<script src="/js/sound.js"></script>
-<script src="/js/net.js"></script>
-<script src="/js/nav.js"></script>
-<script src="/js/rec.js"></script>
-<script src="/js/call.js"></script>
-<script src="/js/mediacache.js"></script>
-<script src="/js/game.js"></script>
-<script src="/js/route.js"></script>
-<script src="/js/chat.js"></script>
-<script src="/js/secret.js"></script>
-<script src="/js/notify.js"></script>
-<script src="/js/app.js"></script>
+<script src="/shared/engine.js?v=v100"></script>
+<script src="/shared/ads.js?v=v100"></script>
+<script src="/js/avatar.js?v=v100"></script>
+<script src="/js/stickers.js?v=v100"></script>
+<script src="/js/sound.js?v=v100"></script>
+<script src="/js/net.js?v=v100"></script>
+<script src="/js/nav.js?v=v100"></script>
+<script src="/js/rec.js?v=v100"></script>
+<script src="/js/call.js?v=v100"></script>
+<script src="/js/mediacache.js?v=v100"></script>
+<script src="/js/game.js?v=v100"></script>
+<script src="/js/route.js?v=v100"></script>
+<script src="/js/display.js?v=v100"></script>
+<script src="/js/chat.js?v=v100"></script>
+<script src="/js/secret.js?v=v100"></script>
+<script src="/js/notify.js?v=v100"></script>
+<script src="/js/app.js?v=v100"></script>
 <script>
 /* v52：点表情 / 快捷语面板以外的任意空白区域，自动关闭面板。
    会话、好友空间、打牌三处面板统一处理；点面板内部或打开按钮时不动。 */
