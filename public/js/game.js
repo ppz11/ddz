@@ -132,7 +132,9 @@ window.Game = (function () {
        原来写死 15/20px：大屏牌宽 49px 时只压掉 15px，看着像「单张散开」；
        小屏牌宽 27px 时又压掉大半张。不同屏幕观感完全不一致。
        改成按比例：牌越多叠得越紧，任何分辨率下都是同一副「叠牌」的样子。 */
-    var ovr = n <= 2 ? 0.28 : n <= 5 ? 0.40 : n <= 9 ? 0.52 : n <= 14 ? 0.62 : 0.72;
+    /* 第十九轮：整体放松一档，牌多时每张至少露出 40% 宽，
+       不再出现「一摞牌只看见最右一张」 */
+    var ovr = n <= 2 ? 0.28 : n <= 5 ? 0.34 : n <= 9 ? 0.44 : n <= 14 ? 0.54 : 0.60;
     return '<div class="prow stack" data-n="' + n + '" style="--ovr:-' + ovr + '">' +
       cards.map(function (c) { return cardHTML(c, sz); }).join('') + '</div>';
   }
@@ -1288,9 +1290,11 @@ window.Game = (function () {
         ovr = Math.abs(ovr);
         var need = cw + (n - 1) * cw * (1 - ovr);
         if (need <= avail) continue;                    // 放得下，保持原样
-        // 放不下 → 加大重叠（上限 0.86，再叠就看不清点数花色了）
+        // 第十九轮：上限 0.70（每张至少露 30% 宽，能看清点数+花色），
+        // 原来的高上限会把一摞牌压成一条边；超出部分靠 .prow.stack 横向滚动，
+        // 绝不再以「看不清每张牌」为代价换取不换行。
         var target = 1 - (avail - cw) / ((n - 1) * cw);
-        if (target > 0.86) target = 0.86;
+        if (target > 0.70) target = 0.70;
         if (target < ovr) target = ovr;                 // 只加紧，不放松
         row.style.setProperty('--ovr', '-' + target.toFixed(3));
         row.style.setProperty('--ov', '-' + Math.round(cw * target) + 'px');

@@ -3697,3 +3697,71 @@ body.table-kb .tchat .tc-bar{
   background:#0b2b22!important;
 }
 /* ================= end v121 第十七轮 ================= */
+
+
+/* ============================================================
+ * v121 第十九轮 · 真机截图四修（2026-12-02）
+ *   ① 表情面板「点表情穿透到提示/出牌按钮」：第十三轮把 #stick-panel
+ *      压到 z70 < .acts z75，按钮反盖在面板上（截图里「提示」二字
+ *      浮在表情图上），点表情实际点到了按钮。现在把面板挪到牌桌
+ *      上半部（与操作栏不重叠）并提到 z90，矩形内 100% 由面板接管。
+ *   ② 真机输入法 overlay 键盘（adjustNothing）：视口不压缩，
+ *      v73 lift() 检测不到键盘 → 输入条留在键盘底下看不见。
+ *      改为 tc-in 聚焦时把整块 .tchat 钉到屏幕顶部，只留标题+输入条，
+ *      任何键盘模式都可见可点（body.tc-typing 由 index.html 置位）。
+ *   ③ 一次出很多张牌叠太紧：出牌行允许横向滚动，配合 JS 露出下限。
+ *   ④ 「等待上家出牌…」不再折成两行。
+ * ============================================================ */
+#app #page-play #stick-panel{
+  z-index:90!important;
+  top:calc(4% + var(--safe-t,0px))!important;bottom:auto!important;
+  right:calc(2% + var(--safe-t,0px))!important;left:auto!important;
+  width:min(52vw,360px)!important;max-width:none!important;
+  max-height:34vh!important;overflow:hidden!important;
+  pointer-events:auto!important;
+}
+#app #page-play #stick-panel .sp-grid{overflow-y:auto!important;-webkit-overflow-scrolling:touch!important}
+#app #page-play #stick-panel .sp-i,
+#app #page-play #stick-panel .sp-e{position:relative!important;z-index:1!important}
+
+body.tc-typing #page-play .tchat:not(.hidden):not(:empty){
+  position:fixed!important;left:8px!important;right:8px!important;
+  top:calc(6px + var(--safe-t,0px))!important;bottom:auto!important;
+  width:auto!important;max-width:none!important;
+  height:auto!important;max-height:none!important;
+  overflow:visible!important;z-index:200!important;transform:none!important;
+}
+body.tc-typing #page-play .tchat .tc-msgs,
+body.tc-typing #page-play .tchat .tc-quick,
+body.tc-typing #page-play .tchat .tc-emoji{display:none!important}
+body.tc-typing #page-play .tchat .tc-hd{
+  display:block!important;flex:0 0 auto!important;
+  padding:3px 8px!important;font-size:11px!important;line-height:1.4!important;
+}
+body.tc-typing #page-play .tchat .tc-bar{
+  position:relative!important;z-index:201!important;transform:none!important;
+  flex:0 0 auto!important;background:#0b2b22!important;
+  padding:4px 8px!important;border-top:1px solid var(--line)!important;
+}
+body.tc-typing #page-play .tchat .tc-bar input{
+  background:#123a2d!important;border:1px solid rgba(243,201,107,.35)!important;
+  padding:6px 10px!important;font-size:13px!important;
+}
+
+/* 出牌行：牌少仍居中，牌多不再无限压紧，超宽可横向滑动 */
+#app #page-play .prow.stack{
+  flex-wrap:nowrap!important;max-width:100%!important;
+  justify-content:center!important;
+  justify-content:safe center!important;
+  overflow-x:auto!important;overflow-y:hidden!important;
+  scrollbar-width:none!important;
+}
+#app #page-play .prow.stack::-webkit-scrollbar{display:none!important}
+
+/* 等待提示：绝不折行 */
+#page-play #action-zone .acts .waitline{
+  white-space:nowrap!important;min-width:0!important;max-width:none!important;
+  width:auto!important;padding:0 calc(16px * var(--k,1))!important;
+  line-height:1!important;
+}
+/* ================= end v121 第十九轮 ================= */
