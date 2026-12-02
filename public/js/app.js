@@ -139,18 +139,21 @@ window.App = (function () {
     } catch (e) { return 'dv' + Math.random().toString(36).slice(2); }
   }
 
-  /* ---------- 屏幕方向：平时竖屏，只有打牌时横屏 ----------
-   * 依次尝试：安卓原生桥接 → Capacitor 插件 → web API；
-   * 三者都失败时，用 CSS 把整个界面旋转成横屏，保证「打牌一定是横屏」。 */
+  /* ---------- 屏幕方向（v116 定稿）----------
+   * 平时（大厅/聊天/我的/好友空间）竖屏；
+   * 进入打牌界面、正在打牌时【必须横屏】，不再有任何竖屏模式：
+   *   · 没有竖屏切换按钮、没有竖屏牌桌版式、没有「打牌时竖着打」的分支；
+   *   · 依次尝试 安卓原生桥接 → Capacitor 插件 → Web lock；
+   *   · 三者都失败（或系统还没转过来）时，用 CSS 把整个界面横过来，
+   *     并显示「请把手机横过来」角标，玩家横持手机即正常观看；
+   *   · 手机从竖转横后，主动撤销 CSS 旋转并重排，避免多转 90°。 */
   var Orient = (function () {
-    var SO = null;
+    var SO = null, hintTimer = null;
     function native() { return (window.DDZNative && typeof window.DDZNative.setOrientation === 'function') ? window.DDZNative : null; }
     function plugin() {
       if (SO !== null) return SO;
-      try {
-        var C = window.Capacitor;
-        SO = (C && C.Plugins && C.Plugins.ScreenOrientation) || false;
-      } catch (e) { SO = false; }
+      try { var C = window.Capacitor; SO = (C && C.Plugins && C.Plugins.ScreenOrientation) || false; }
+      catch (e) { SO = false; }
       return SO;
     }
     function webLock(o) {
@@ -167,43 +170,55 @@ window.App = (function () {
       webLock(o === 'landscape' ? 'landscape' : 'portrait');
     }
     function isPortrait() { try { return window.innerHeight >= window.innerWidth; } catch (e) { return true; } }
-    /* 状态栏：横屏打牌时全屏沉浸（隐藏），竖屏/其它页面正常显示 */
     function immersive(on) {
       try { if (window.DDZNative && typeof window.DDZNative.setImmersive === 'function') window.DDZNative.setImmersive(!!on); } catch (e) { }
     }
-    /* 牌桌恒定横屏：曾提供「竖屏」手动切换，但国产 ROM 的传感器会立刻把
-       用户选的方向拉回去，反复修都不稳。按需求直接去掉竖屏模式，打牌强制横屏。 */
-    function wantPortrait() { return false; }
-    function setWantPortrait(v) { }
+    /* 角标只在 CSS 旋转兜底期间出现；系统真的转成横屏就自动消失 */
+    function showHint(on) {
+      var h = document.getElementById('rotate-hint');
+      if (h) h.classList.toggle('on', !!on);
+    }
+    function clearForce() {
+      var had = document.body.classList.contains('force-land');
+      if (!had) return false;
+      document.body.classList.remove('force-land');
+      showHint(false);
+      try { if (window.Game && Game.relayout) Game.relayout(); } catch (e) { }
+      return true;
+    }
     function landscape() {
       lock('landscape');
       immersive(true);
+      /* 视口已经是横屏 → 先撤掉上一次的 CSS 旋转，否则竖转横会多转 90° */
+      if (!isPortrait()) clearForce();
       document.body.classList.add('land');
-      document.body.classList.remove('table-portrait');
-      // 兜底：600ms 后如果屏幕还是竖的，就用 CSS 强制横过来
-      setTimeout(function () {
-        if (document.body.classList.contains('land') && isPortrait()) document.body.classList.add('force-land');
+      /* 兜底判定：600ms 后仍是竖屏，就用 CSS 把界面横过来 */
+      if (hintTimer) clearTimeout(hintTimer);
+      hintTimer = setTimeout(function () {
+        if (!document.body.classList.contains('land')) return;
+        if (isPortrait()) {
+          if (!document.body.classList.contains('force-land')) {
+            document.body.classList.add('force-land');
+            showHint(true);
+            /* force-land 是 600ms 后才加的，牌桌布局早跑完；
+               不重排一次，快捷按钮与座位会按竖屏视口坐标跑到画面外。 */
+            try { if (window.Game && Game.relayout) Game.relayout(); } catch (e) { }
+          }
+        } else {
+          clearForce();
+        }
       }, 600);
     }
-    /* 非牌桌页面（大厅/聊天/好友空间）仍是竖屏；牌桌页永远横屏。 */
+    /* 非牌桌页面（大厅/聊天/好友空间/我的）恢复竖屏 */
     function portrait() {
       lock('portrait');
       immersive(false);
       document.body.classList.remove('land');
-      document.body.classList.remove('force-land');
-      document.body.classList.remove('table-portrait');
+      clearForce();
+      showHint(false);
     }
     function applyTable() { landscape(); }
-    function toggleTable() { landscape(); toast('打牌固定横屏'); }
-    function updateOrientBtn() {
-      var b = document.getElementById('btn-orient');
-      if (!b) return;
-      b.textContent = wantPortrait() ? '⛶ 横屏' : '⛶ 竖屏';
-      try { b.title = wantPortrait() ? '切换到横屏' : '切换到竖屏'; } catch (e) { }
-    }
-    return { landscape: landscape, portrait: portrait, applyTable: applyTable,
-             toggleTable: toggleTable, updateOrientBtn: updateOrientBtn,
-             wantPortrait: wantPortrait };
+    return { landscape: landscape, portrait: portrait, applyTable: applyTable };
   })();
 
   /* ---------- 管理员模式：只在本人手机上开启，别人装的 App 不会出现 ----------
@@ -213,16 +228,28 @@ window.App = (function () {
   function isOwner() {
     try { return localStorage.getItem('ddz_owner') === '1'; } catch (e) { return false; }
   }
-  /* 位置权限只用固定的管理员口令 6688，不再接受隐私空间暗号。
-     暗号是登录好友空间用的，两者用途不同，混在一起反而容易记混。 */
+  /* v121 复核（用户 2026-12-01）：好友空间暗号是「进入好友空间」用的，
+     6688 是「查看好友位置开关」用的，两者都要，互不替代。
+     v121 第十五轮：6688 只管位置查看功能，与上下线完全无关 ——
+     所有用户的上线下线消息统一显示在聊天界面「📢 系统通知」会话里，
+     管理面板不再有登录/离线记录，服务端也不再用 6688 验任何上下线查询。
+     v121 第十六轮：每条全服上下线还弹通知栏 / 铃震 / 角标，
+     真实文案还是营销广告由隐私开关 + 会话是否已拉入好友空间三态决定；
+     批量导出全服收藏/位置另用管理员密码（前端不内置），两条链路互不替代。
+     且 6688 是切换开关：输对一次开、再输对一次关，不是只能开不能关。
+     口令框文案保持中性，未开启时在好友空间里看不到「位置」字样。 */
   function askOwner(done) {
-    prompt('开启位置查看', '输入管理员口令后可查看好友位置（仅本机生效）', function (v) {
+    prompt('功能开关', '输入口令切换开启 / 关闭', function (v) {
       var t = String(v || '').trim();
       if (t !== OWNER_PWD) { toast('口令不正确'); return; }
-      try { localStorage.setItem('ddz_owner', '1'); } catch (e) { }
-      toast('已开启位置查看权限');
+      var was = isOwner();
+      try {
+        if (was) localStorage.removeItem('ddz_owner');
+        else localStorage.setItem('ddz_owner', '1');
+      } catch (e) { }
+      toast(was ? '已关闭' : '已开启');
       try { Chat.renderList(); } catch (e) { }
-      done && done();
+      done && done(!was);   // 参数：切换后是否开启
     });
   }
 
@@ -580,9 +607,14 @@ window.App = (function () {
     setTimeout(function () { var i = m.el.querySelector('#m-in'); i && i.focus(); }, 60);
   }
   function sheet(items) {
-    var m = modal('<h3>选择</h3>' + items.map(function (it, i) {
-      return '<button class="btn ghost" data-i="' + i + '" style="margin-bottom:8px">' + it[0] + '</button>';
-    }).join('') + '<button class="btn ghost" data-i="-1" style="background:none;border:0;color:var(--sub)">取消</button>');
+    /* v121 交叉复查：横屏 844×390 下 5 项菜单的最后一项 bottom=420 > 390 点不到。
+       把选项列表限高滚动，「取消」留在外面，保证任何分辨率下都能直接取消。 */
+    var m = modal('<h3>选择</h3>' +
+      '<div style="max-height:52vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch">' +
+      items.map(function (it, i) {
+        return '<button class="btn ghost" data-i="' + i + '" style="margin-bottom:8px">' + it[0] + '</button>';
+      }).join('') + '</div>' +
+      '<button class="btn ghost" data-i="-1" style="background:none;border:0;color:var(--sub)">取消</button>');
     m.el.querySelectorAll('button').forEach(function (b) {
       b.onclick = function () { m.close(); var i = +b.dataset.i; if (i >= 0) items[i][1](); };
     });
@@ -620,7 +652,14 @@ window.App = (function () {
     // 若用户曾在诊断框里手动改过地址，这里优先使用（免重新编译）
     try {
       var ov = localStorage.getItem('ddz_server_override');
-      if (ov && Net.setServer) Net.setServer(ov);
+      /* v121 第十八轮：坏值（截断 JSON / 乱码）不能拿去连服务器，否则登录页与
+         大厅同时隐藏、界面空白且无法自恢复。setServer 返回 false 表示非法，
+         顺手清掉这条残留，下次启动直接走注入地址 / 同源，不再反复踩坑。 */
+      if (ov && Net.setServer) {
+        if (Net.setServer(ov) === false) {
+          try { localStorage.removeItem('ddz_server_override'); } catch (e2) { }
+        }
+      }
     } catch (e) {}
     /* 关键：不点「进入牌桌」也必须在线。
        以前只有 enterApp() 才 Net.connect / startPush，切后台被回收后停在登录页时
@@ -1216,9 +1255,8 @@ window.App = (function () {
       /* v84：切到大厅/聊天/我的界面 = 退出前台，房间开始计时 */
       try { Net.send({ t: 'room:away' }); } catch (e) { }
     }
-    // 牌桌按用户偏好决定朝向（默认横屏），其它页面一律竖屏
+    /* v116：打牌强制横屏，无任何竖屏偏好/切换；其它页面竖屏 */
     if (p === 'play') Orient.applyTable(); else Orient.portrait();
-    try { Orient.updateOrientBtn(); } catch (e) { }
     // 背景音乐跟场景走：牌桌用节奏更强的曲子
     try { Sfx.setScene(p === 'play' ? 'table' : 'hall'); } catch (e) { }
     /* v99 Q4=A：进对战页不再直接播 BGM。
@@ -1500,6 +1538,66 @@ window.App = (function () {
       } catch (e) { toast('自检失败：' + (e && e.message ? e.message : e)); }
     };
     setTimeout(paintNotifyStatus, 1200);
+    /* v121 Q9=B：权限自检引导页。
+       只读展示原生查询结果，不在这里重新申请权限（避免又弹一次系统框）；
+       「去系统设置」由原生 openSettings 跳本应用详情页。浏览器 / 旧 APK
+       没有桥时降级成纯说明，不报错。 */
+    var PERM_ROWS = [
+      ['fine', '精确位置', '必须开启；不给会停在不可取消的引导页，无法使用软件'],
+      ['camera', '相机', '视频通话 / 拍照；被拒只影响该功能'],
+      ['mic', '麦克风', '语音消息 / 语音通话；被拒只影响该功能'],
+      ['notif', '通知', '新消息通知栏提醒；被拒仍能进软件收消息'],
+      ['push', '后台保活', '锁屏 / 切后台继续收消息']
+    ];
+    function permGuide() {
+      var N = window.DDZNative, st = null, nativeOk = false;
+      try {
+        if (N && typeof N.permState === 'function') {
+          st = JSON.parse(N.permState() || '{}');
+          nativeOk = st && st.native === true;
+        }
+      } catch (e) { st = null; }
+      var rows = PERM_ROWS.map(function (r) {
+        var v = nativeOk ? st[r[0]] : null;
+        var tag = !nativeOk ? '<span style="color:#8b7fd4">未接入原生</span>' :
+                  (v === true ? '<span style="color:#7fe0b0">已开启</span>' :
+                   '<span style="color:#ffb27a">未开启</span>');
+        return '<div style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.07)">' +
+          '<b style="min-width:74px;color:#ffd97a;font-size:12px">' + r[1] + '</b>' +
+          '<span style="flex:1;font-size:11px;color:#9fb4aa;line-height:1.6">' + r[2] + '</span>' + tag + '</div>';
+      }).join('');
+      var html = '<h3>🛡 权限自检</h3>' +
+        '<p style="font-size:11px;color:#5c6b66;line-height:1.7;text-align:left;margin:0 0 8px">' +
+        (nativeOk ? '以下为本机实时状态；不会在这里再次弹出系统授权框。' :
+         '当前是浏览器或未装新 APK，无法读取本机权限状态；装了新版 APK 后这里会显示实时结果。') + '</p>' +
+        rows +
+        '<div style="display:flex;align-items:flex-start;gap:8px;padding:9px 0 4px">' +
+        '<b style="min-width:74px;color:#ffd97a;font-size:12px">桌面角标</b>' +
+        '<span style="flex:1;font-size:11px;color:#9fb4aa;line-height:1.6">角标不是运行时权限。华为/小米/OPPO/vivo 等需在系统设置 → 应用 → 通知/桌面图标角标里手动允许；个别 ROM 不提供该开关。</span></div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn ghost" id="pm-close">关闭</button>' +
+        (nativeOk ? '<button class="btn" id="pm-go">去系统设置开启</button>' : '') + '</div>';
+      var binds = [{ sel: '#pm-close', fn: null }];
+      if (nativeOk) binds.push({ sel: '#pm-go', fn: function () {
+        try { N.openSettings(); } catch (e) { toast('无法打开系统设置'); }
+      } });
+      modal(html, binds);
+    }
+    var pgc = document.getElementById('row-permcheck');
+    if (pgc) pgc.onclick = function () { Sfx.click(); permGuide(); };
+    (function () {
+      var pt = document.getElementById('perm-tip');
+      if (!pt) return;
+      try {
+        var N = window.DDZNative;
+        if (N && typeof N.permState === 'function') {
+          var st = JSON.parse(N.permState() || '{}');
+          var miss = PERM_ROWS.filter(function (r) { return st[r[0]] !== true; }).length;
+          pt.textContent = miss ? (miss + ' 项待开启') : '全部已开启';
+          pt.style.color = miss ? '#ffb27a' : '#7fe0b0';
+        } else pt.textContent = '浏览器模式';
+      } catch (e) { pt.textContent = '点击检查'; }
+    })();
+
     Net.on('custom', function (m) { applyCustom(m); });   /* v74 服务端资源变更即时广播 */
     Net.on('lobby', function (m) { paintOnline(m.users || [], { fakeOnline: m.fakeOnline }); });
     Net.on('contacts', function (m) {
@@ -1574,8 +1672,10 @@ window.App = (function () {
       loadHistory();
     });
     Net.on('presence', function (m) {
-      /* v93：上下线已由服务端按【接收方会话归属】落一条消息，
-         通知栏 / 气泡 / 列表预览由 Display 三态自动决定，这里不再重复推广告。 */
+      /* v121 第十六轮：presence 帧只给「相关人」推，负责在线状态点刷新；
+         全服上下线的通知栏 / 铃震 / 角标统一由 chat.js 的 sys:event 按
+         【隐私开关 + 会话是否已拉入好友空间】三态处理，这里绝不再重复弹，
+         否则同一次上下线会响两声。 */
       // 有人上下线 → 立刻重新拉一次联系人，保证列表与会话里的在线状态一致
       Net.send({ t: 'contacts' });
     });
@@ -1619,9 +1719,7 @@ window.App = (function () {
     };
   }
 
-  /* 离开牌桌时回到竖屏（兜底）
-     注意：在牌桌页必须按「用户偏好」恢复，不能写死回横屏 ——
-     否则手动切成竖屏后，手机一转就又被强行拉回横屏。 */
+  /* 离开牌桌时回到竖屏（兜底）；牌桌页始终重新应用强制横屏 */
   window.addEventListener('orientationchange', function () {
     setTimeout(function () { if (page !== 'play') Orient.portrait(); else Orient.applyTable(); }, 300);
   });

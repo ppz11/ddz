@@ -1,0 +1,60 @@
+=== A. 服务器旁路：三个导出脚本不带密码一律拒绝 ===
+  OK A 无密码跑 export-favorites.js 被拒  -> exit=1 导出被拒绝：需要管理员密码
+  OK A 无密码跑 export-locations.js 被拒  -> exit=1 导出被拒绝：需要管理员密码
+  OK A 无密码跑 export-all.js 被拒  -> exit=1 导出被拒绝：需要管理员密码
+  OK A 错密码跑 export-all 被拒  -> exit=1
+=== B. /api/export/prepare：登录 + zyt 才发票据 ===
+  OK B1 无 token + zyt  -> 401
+  OK B2 有效 token + 空密码  -> 403
+  OK B3 有效 token + 6688（查看口令不能导出）  -> 403
+  OK B4 有效 token + 错密码  -> 403
+  OK B5 有效 token + zyt 拿到票据  -> {'ticket': 'd93d5b6b7deaf83b9a772fa626cb78ee676bc3ae', 'expiresIn': 60}
+  OK B6 票据响应里不含明文密码  -> b'{"ticket":"d93d5b6b7deaf83b9a772fa626cb78ee676bc3ae","expiresIn":60}'
+=== C. /api/export/all：只有票据能下载，且一次性 ===
+  OK C1 无 ticket 被拒（403）  -> 403
+  OK C2 假 ticket 被拒（403）  -> 403
+  OK C3 真 ticket 下载 gz 附件  -> status=200 bytes=47626
+  OK C4 包内同时有收藏与位置  -> ['export_20261201140206', 'export_20261201140206/README.txt', 'export_20261201140206/favorites', 'export_20261201140206/favorites/README.txt', 'export_20261201140206/favorites/favorites.json', 'export
+  OK C5 包内有合并 README  -> ['export_20261201140206/README.txt', 'export_20261201140206/favorites/README.txt', 'export_20261201140206/locations/README.txt']
+  OK C6 同一 ticket 用第二次被拒（一次性）  -> 403
+=== D. 旧接口仍要求 zyt（6688 一律不行）===
+  OK D 收藏 接口 6688 被拒  -> 403
+  OK D 收藏 接口 zyt 可用  -> 200
+  OK D 位置 接口 6688 被拒  -> 403
+  OK D 位置 接口 zyt 可用  -> 200
+=== E. 前端静态：不内置管理员密码 ===
+  OK E 前端所有 js 都没有 zyt 明文
+  OK E 导出按钮绑在 6688 面板里
+  OK E 密码框是 password 类型
+  OK E 面板有 isOwner 守卫
+  OK E 关开关时收掉导出弹窗
+=== F. 真 Chromium：6688 → 按钮 → 错密码 → 对密码真下载 → 关掉 ===
+  OK F1 已进入好友空间
+  OK F2 未输 6688 时没有任何导出入口
+  OK F3 输对 6688 后面板出现「⬇ 导出全部数据」
+  OK F4 点按钮弹出密码框
+  OK F5 密码框确实是 password
+  OK F6 密码框里没有预填密码
+  OK F7 错密码不产生下载
+  OK F8 错密码有明确提示  -> 示「邀请你开局」（含文字/图片/视频/文件/表情/语音）
+私密会话
+⭐ 收藏
+👥 好友
+管理
+🧪 测试助手🧪 测试
+（暂无消息）
+＋ 和一位好友建私密空间
+修改暗号
+本空间内容不出现在主聊天列表 · 摇一摇 / 切后台 立即回到主界面
+  OK F9 错密码后导出弹窗仍在（可重试）
+  OK F10 真点击后确实调用了保存（App.saveToDevice）  -> [{'u': 'http://127.0.0.1:18888/api/export/all?ticket=8ab4d660f1c5bb9a516571a0bf28393c4f24890e', 'n': 'ddz-all.tar.gz'}]
+  OK F11 保存 URL 只有票据、不含明文密码  -> http://127.0.0.1:18888/api/export/all?ticket=8ab4d660f1c5bb9a516571a0bf28393c4f24890e
+  OK F11b 文件名是 ddz-all.tar.gz  -> ddz-all.tar.gz
+  OK F11c 浏览器已真实兑票（同一 URL 二次请求被一次性票据拒绝）  -> 403
+  OK F11d 前端那种 URL 真能下到含收藏+位置的完整包  -> bytes=47748
+   （浏览器 download 事件数：0，页面内保存调用数：1）
+  OK F12 导出后弹窗已关闭
+  OK F13 关掉 6688 后导出按钮与弹窗都消失
+  OK F14 全程无 JS 异常
+
+=== v121 第七轮「软件内导出」专项: 42 PASS / 0 FAIL ===

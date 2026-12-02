@@ -1,0 +1,30 @@
+  OK ★ 干净目录起真服务 /api/health=200  -> 200
+  OK ★ 真注册拿到 uid + token  -> 83058719
+=== 真写入数据 ===
+  OK ★ 真设置暗号 1357  -> [{'t': 'secret:ok', 'has': True, 'rooms': [{'rid': 'sk_p060a2eb8a4_p_echo_bot', 'otherPid': 'p_echo_bot', 'ts': 1796190664329, 'te
+  OK ★ 真上报位置  -> ['loc:state']
+  OK ★ 真收藏一条文字  -> ['fav:ok']
+  OK ★ 真发一条私信  -> ['chat']
+  OK ★ 真加好友  -> ['toast', 'friend:list', 'contacts']
+  OK ★ 数据真落盘 db.json（暗号/位置/收藏/私信都在）  -> db bytes=4283
+  OK ★ db.json 里是同一个人（uid 未漂移）  -> ['666888', '27749947', '83058719']
+
+=== SIGTERM 停服 ===
+  OK ★ 服务真停了（端口关闭）  -> port_open=False
+  OK ★ 停服后 db.json 仍在磁盘（没被清）  -> 4083
+
+=== 同目录同端口重启 → 重新登录逐项校验 ===
+  OK ★ 重启后 /api/health=200  -> 200
+  OK ★ 用原 token 重新登录成功（身份没换）  -> 83058719
+  OK ★ 重启后暗号还在（secret:status has=true）  -> [{'t': 'secret:status', 'has': True, 'rooms': [{'rid': 'sk_p060a2eb8a4_p_echo_bot', 'otherPid': 'p_echo_bot', 'ts': 1796190664329,
+  OK ★ 重启后错误暗号仍被拒（secret:bad）  -> [{'t': 'secret:bad'}]
+  OK ★ 重启后最近一次上报的位置还在（loc:state.last 有经纬度）  -> {'lat': 39.9087, 'lng': 116.3975, 'acc': 12, 'ts': 1796190665380}
+  OK ★ 重启后 loc:hist 缺好友 pid 时明确拒绝（不越权、不静默）  -> [{'t': 'loc:hist', 'ok': False, 'err': '无此好友'}]
+  OK ★ 重启后收藏里还能看到那条标记  -> [{'t': 'fav:list', 'ok': True, 'count': 1, 'counts': {'text': 1}, 'list': [{'kind': 'text', 'text': '重启持久化标记_121', 'id': 'mmx5pjoaof6f530', 'ts': 1796190666432}]}]
+  OK ★ 重启后私信历史里还能看到那条消息  -> [{'t': 'chat:history', 'with': '27749947', 'list': [{'kind': 'text', 'text': '重启持久化标记_121', 'id': 'mmx5pjp3w600005', 'from': '83058719', 'fromPid': 'p060a2eb8a4', 'toPid'
+  OK ★ 重启后好友关系还在  -> [{'t': 'contacts', 'list': [{'uid': 'u_sys_notice', 'nick': '📢 系统通知', 'pid': 'p_sys_notice', 'online': True, 'sys': True, 'test': 
+  OK ★ 重启后还能继续写新数据（服务不是僵死）
+  OK ★ 重启后旧数据没被覆盖丢失
+  OK ★ 重启前后 uid 一致（没有重新建号）
+
+=== v121 第十二轮D 重启持久化: 23 PASS / 0 FAIL ===

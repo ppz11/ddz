@@ -1,0 +1,129 @@
+  OK ★ 真到打牌阶段且轮到我
+  OK ★ force-land 兜底态
+  OK ★ 房间聊天面板真打开  -> {'disp': 'flex', 'html': '<div class="tc-hd">房间聊天<div class="x" id="tc-x">✕</div></div><div class="tc-msgs" id="tc-msgs"><div class="empty" style='}
+
+--- 真输入后几何（键盘避让态） ---
+{
+ "view": [
+  390,
+  844
+ ],
+ "out": {
+  "tc-send": {
+   "n": 209,
+   "en": 15,
+   "exact": [
+    108,
+    810
+   ]
+  },
+  ".tchat .tc-bar": {
+   "n": 214,
+   "en": 214,
+   "exact": [
+    114,
+    480
+   ]
+  },
+  "#tchat": {
+   "n": 672,
+   "en": 672,
+   "exact": [
+    138,
+    474
+   ]
+  },
+  "btn-pass": {
+   "n": 244,
+   "en": 201,
+   "exact": [
+    162,
+    156
+   ]
+  },
+  "btn-hint": {
+   "n": 201,
+   "en": 201,
+   "exact": [
+    162,
+    336
+   ]
+  },
+  "btn-play": {
+   "n": 199,
+   "en": 199,
+   "exact": [
+    168,
+    516
+   ]
+  },
+  "#action-zone": {
+   "n": 0,
+   "en": 0,
+   "exact": null
+  },
+  "#tc-input": {
+   "n": 0,
+   "en": 0,
+   "exact": null
+  }
+ },
+ "rects": {
+  "tc-send": [
+   104,
+   805,
+   26,
+   26
+  ],
+  ".tchat .tc-bar": [
+   98,
+   474,
+   40,
+   363
+  ],
+  "#tchat": [
+   97,
+   473,
+   127,
+   365
+  ],
+  "btn-pass": [
+   153,
+   155,
+   44,
+   172
+  ],
+  "btn-hint": [
+   153,
+   336,
+   44,
+   172
+  ],
+  "btn-play": [
+   154,
+   517,
+   42,
+   172
+  ],
+  "#action-zone": [
+   149,
+   0,
+   50,
+   844
+  ]
+ },
+ "chains": {
+  "tc-send": "DIV#tc-send.ic send < DIV#.tc-bar < DIV#tchat.tchat < SECTION#page-play.page on < DIV#pages.",
+  ".tchat .tc-bar": "INPUT#tc-in. < DIV#.tc-bar < DIV#tchat.tchat < SECTION#page-play.page on < DIV#pages.",
+  "#tchat": "BUTTON#btn-play.btn < DIV#.acts < DIV#action-zone. < DIV#.table < SECTION#page-play.page on",
+  "btn-pass": "BUTTON#btn-pass.btn ghost < DIV#.acts < DIV#action-zone. < DIV#.table < SECTION#page-play.page on",
+  "btn-hint": "BUTTON#btn-hint.btn ghost < DIV#.acts < DIV#action-zone. < DIV#.table < SECTION#page-play.page on",
+  "btn-play": "BUTTON#btn-play.btn < DIV#.acts < DIV#action-zone. < DIV#.table < SECTION#page-play.page on",
+  "#action-zone": "BUTTON#btn-hint.btn ghost < DIV#.acts < DIV#action-zone. < DIV#.table < SECTION#page-play.page on"
+ }
+}
+  OK ★ 真输入后发送键仍可命中（反证第十轮 B 构造态 FAIL）  -> en=15 chain=DIV#tc-send.ic send < DIV#.tc-bar < DIV#tchat.tchat < SECTION#page-play.page on < DIV#pages.
+  OK ★ 三颗操作按钮仍可命中（修复不能把它们压掉）  -> {'btn-pass': 201, 'btn-hint': 201, 'btn-play': 199}
+  OK ★ 0 个 JS 异常  -> []
+
+=== 第十四轮B force-land 发送键诊断: 6 PASS / 0 FAIL ===

@@ -1,0 +1,197 @@
+
+=== 先开面板再弹键盘 · KB=140 ===
+{
+ "inner": [
+  844,
+  250
+ ],
+ "rects": {
+  "tc-in": [
+   480,
+   152,
+   321,
+   29
+  ],
+  "tc-send": [
+   805,
+   154,
+   26,
+   26
+  ]
+ },
+ "chains": {
+  "tc-in": "DIV#.pc black  < DIV#hand.hand < DIV#.handwrap < DIV#.table < SECTION#page-play.page on",
+  "tc-send": "DIV#table-rail.tablerail grid2  < SECTION#page-play.page on < DIV#pages. < DIV#main. < DIV#app."
+ },
+ "hits": {
+  "tc-in": {
+   "n": 0,
+   "first": null
+  },
+  "tc-send": {
+   "n": 0,
+   "first": null
+  }
+ },
+ "tchat": {
+  "disp": "flex",
+  "rect": [
+   473,
+   61,
+   365,
+   92
+  ]
+ }
+}
+  再 dispatch resize 后 hits: {'tc-in': {'n': 0, 'first': None}, 'tc-send': {'n': 0, 'first': None}}
+
+=== 先开面板再弹键盘 · KB=200 ===
+{
+ "inner": [
+  844,
+  190
+ ],
+ "rects": {
+  "tc-in": [
+   480,
+   117,
+   321,
+   29
+  ],
+  "tc-send": [
+   805,
+   119,
+   26,
+   26
+  ]
+ },
+ "chains": {
+  "tc-in": "DIV#.pc black  < DIV#hand.hand < DIV#.handwrap < DIV#.table < SECTION#page-play.page on",
+  "tc-send": "BUTTON#btn-table-stick.railbtn < DIV#table-rail.tablerail grid2  < SECTION#page-play.page on < DIV#pages. < DIV#main."
+ },
+ "hits": {
+  "tc-in": {
+   "n": 0,
+   "first": null
+  },
+  "tc-send": {
+   "n": 0,
+   "first": null
+  }
+ },
+ "tchat": {
+  "disp": "flex",
+  "rect": [
+   473,
+   26,
+   365,
+   67
+  ]
+ }
+}
+  再 dispatch resize 后 hits: {'tc-in': {'n': 0, 'first': None}, 'tc-send': {'n': 0, 'first': None}}
+
+=== 先弹键盘再开面板 · KB=140 ===
+{
+ "inner": [
+  844,
+  250
+ ],
+ "rects": {
+  "tc-in": [
+   480,
+   118,
+   321,
+   29
+  ],
+  "tc-send": [
+   805,
+   120,
+   26,
+   26
+  ]
+ },
+ "chains": {
+  "tc-in": "INPUT#tc-in. < DIV#.tc-bar < DIV#tchat.tchat < SECTION#page-play.page on < DIV#pages.",
+  "tc-send": "DIV#tc-send.ic send < DIV#.tc-bar < DIV#tchat.tchat < SECTION#page-play.page on < DIV#pages."
+ },
+ "hits": {
+  "tc-in": {
+   "n": 956,
+   "first": [
+    486,
+    120
+   ]
+  },
+  "tc-send": {
+   "n": 65,
+   "first": [
+    813,
+    120
+   ]
+  }
+ },
+ "tchat": {
+  "disp": "flex",
+  "rect": [
+   473,
+   61,
+   365,
+   92
+  ]
+ }
+}
+  再 dispatch resize 后 hits: {'tc-in': {'n': 956, 'first': [486, 120]}, 'tc-send': {'n': 65, 'first': [813, 120]}}
+
+=== 先弹键盘再开面板 · KB=200 ===
+{
+ "inner": [
+  844,
+  190
+ ],
+ "rects": {
+  "tc-in": [
+   480,
+   58,
+   321,
+   29
+  ],
+  "tc-send": [
+   805,
+   60,
+   26,
+   26
+  ]
+ },
+ "chains": {
+  "tc-in": "INPUT#tc-in. < DIV#.tc-bar < DIV#tchat.tchat < SECTION#page-play.page on < DIV#pages.",
+  "tc-send": "DIV#tc-send.ic send < DIV#.tc-bar < DIV#tchat.tchat < SECTION#page-play.page on < DIV#pages."
+ },
+ "hits": {
+  "tc-in": {
+   "n": 956,
+   "first": [
+    486,
+    60
+   ]
+  },
+  "tc-send": {
+   "n": 65,
+   "first": [
+    813,
+    60
+   ]
+  }
+ },
+ "tchat": {
+  "disp": "flex",
+  "rect": [
+   473,
+   26,
+   365,
+   67
+  ]
+ }
+}
+  再 dispatch resize 后 hits: {'tc-in': {'n': 956, 'first': [486, 60]}, 'tc-send': {'n': 65, 'first': [813, 60]}}
+DONE

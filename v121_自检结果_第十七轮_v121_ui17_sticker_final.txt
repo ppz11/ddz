@@ -1,0 +1,73 @@
+  OK ★ 真业务链路可用（Game.__showBig 钩子在）  -> function
+
+=== 落地实测 ===
+{
+ "found": true,
+ "hidden": false,
+ "layer": {
+  "bg": "rgba(0, 0, 0, 0)",
+  "backdrop": "none",
+  "display": "block",
+  "pe": "auto"
+ },
+ "card": {
+  "bg": "rgba(0, 0, 0, 0)",
+  "border": "0px",
+  "shadow": "none",
+  "w": "170px",
+  "h": "128px",
+  "left": "633px",
+  "top": "156px",
+  "transform": "matrix(1, 0, 0, 1, -85, -64)",
+  "rect": [
+   548,
+   92,
+   170,
+   128
+  ],
+  "cx": 633,
+  "cy": 156
+ },
+ "img": {
+  "w": "136px",
+  "h": "94px",
+  "bg": "rgba(0, 0, 0, 0)",
+  "minH": "0px",
+  "rect": [
+   565,
+   109,
+   136,
+   94
+  ],
+  "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My",
+  "nw": 150,
+  "nh": 150,
+  "complete": true
+ },
+ "extras": {
+  "nick": false,
+  "tip": false,
+  "close": false
+ },
+ "text": ""
+}
+  OK ★ 大表情层真显示（未 hidden）
+  OK ★ 整屏暗遮罩已去掉  -> rgba(0, 0, 0, 0)
+  OK ★ 卡片底色已去掉  -> rgba(0, 0, 0, 0)
+  OK ★ 卡片边框 / 阴影已去掉  -> 0px / none
+  OK ★ 图片灰底与 min-height 已去掉  -> rgba(0, 0, 0, 0) / 0px
+  OK ★ 昵称 / 关闭× / 提示文字都不再生成  -> {'nick': False, 'tip': False, 'close': False} text=
+  OK ★ 表情图 = B 的 136×94  -> 136px×94px
+  OK ★ 图片真渲染出来（不是空白占位）  -> src=data:image/svg+xml;base64,PHN2ZyB4bWxucz natural=150×150
+  OK ★ 卡片 = B 的 170×128  -> 170px×128px
+  OK ★ 卡片中心 = C 的位置 (75%, 40%) = (633, 156)  -> (633, 156)
+  OK ★ 表情不在屏幕正中（中心 x>屏幕中线 422）  -> 633
+落地效果图: /data/workspace/v121_预览图/效果预览_最终落地.png (844, 452)
+  OK ★ 点任意处立即关闭仍生效
+  OK ★ 重新显示成功
+  OK ★ 自动消失（3 秒淡出 + 兜底，实测 ≤5 秒）  -> 2.89s 淡出动画=ddzBsOut17
+  OK ★ 淡出动画是第十七轮无 transform 版本  -> ddzBsOut17
+  OK ★ 加载失败仍给一行提示且无底色  -> {'txt': '表情加载失败：表情文件已失效', 'bg': 'rgba(0, 0, 0, 0)', 'border': '0px', 'shadow': 'none', 'display': 'block'}
+  OK ★ 0 个 JS 异常（过滤测试构造的跨域失败地址噪声）  -> []
+
+=== v121 第十七轮 动态表情落地验收: 18 PASS / 0 FAIL ===

@@ -1,0 +1,26 @@
+
+=== 竖屏 force-land (390×844) ===
+  OK 竖屏 force-land ★ 真推进到打牌阶段且轮到我
+  OK 竖屏 force-land 基线三颗按钮全部可命中  -> {'btn-pass': 201, 'btn-hint': 201, 'btn-play': 199}
+  OK 竖屏 force-land ★ 打开聊天✍后三颗出牌按钮仍可命中（修复点）  -> {'btn-pass': 201, 'btn-hint': 201, 'btn-play': 199}
+  OK 竖屏 force-land ★ 聊天面板输入框/发送本身也可点  -> {'tc-in': 214, 'tc-send': 15}
+  OK 竖屏 force-land ★ 聊天面板真能发消息且发完自动收起
+  OK 竖屏 force-land ★ 快捷语💬面板打开时三颗按钮仍可命中  -> {'btn-pass': 201, 'btn-hint': 201, 'btn-play': 199}
+  OK 竖屏 force-land ★ 表情😀面板打开时三颗按钮仍可命中  -> {'btn-pass': 201, 'btn-hint': 201, 'btn-play': 199}
+  OK 竖屏 force-land ★ 表情项本身也在屏内可点  -> 可点项=7
+  OK 竖屏 force-land ★ 交流浮层 z-index 已压到操作栏之下  -> {'tchat': '70', 'stick': '70'}
+  OK 竖屏 force-land ★ 0 个 JS 异常  -> []
+
+=== 正常横屏 (844×390) ===
+  OK 正常横屏 ★ 真推进到打牌阶段且轮到我
+  OK 正常横屏 基线三颗按钮全部可命中  -> {'btn-pass': 228, 'btn-hint': 226, 'btn-play': 196}
+  OK 正常横屏 ★ 打开聊天✍后三颗出牌按钮仍可命中（修复点）  -> {'btn-pass': 228, 'btn-hint': 226, 'btn-play': 196}
+  OK 正常横屏 ★ 聊天面板输入框/发送本身也可点  -> {'tc-in': 264, 'tc-send': 15}
+  OK 正常横屏 ★ 聊天面板真能发消息且发完自动收起
+  OK 正常横屏 ★ 快捷语💬面板打开时三颗按钮仍可命中  -> {'btn-pass': 228, 'btn-hint': 226, 'btn-play': 196}
+  OK 正常横屏 ★ 表情😀面板打开时三颗按钮仍可命中  -> {'btn-pass': 228, 'btn-hint': 226, 'btn-play': 196}
+  OK 正常横屏 ★ 表情项本身也在屏内可点  -> 可点项=7
+  OK 正常横屏 ★ 交流浮层 z-index 已压到操作栏之下  -> {'tchat': '70', 'stick': '70'}
+  OK 正常横屏 ★ 0 个 JS 异常  -> []
+
+=== v121 第十三轮C 牌桌交流遮挡专项: 20 PASS / 0 FAIL ===

@@ -1,0 +1,30 @@
+=== A. ★主聊天 case "chat" 没有体积上限（secret:send 有 64KB）===
+  OK ★ 300KB 主聊天消息被拒（64KB，与 secret:send 同口径）  -> {'t': 'err', 'msg': '消息过大'} 耗时0.30s
+  OK 超大聊天后服务仍 200  -> 200
+=== B. ★secret:delmsgs ids 无上限（可灌爆 db.json）===
+  OK ★ 5 万个假 id 被拒（一次最多 1000 条）  -> {'t': 'err', 'msg': '一次最多删除 1000 条'}
+  OK ❗灌 ids 后 db.json 未暴涨（<30MB）  -> 4.96 MB
+=== C. ★分片上传：uploadId 无归属校验，登录用户可覆盖/合并别人的分片 ===
+  OK C1 A 写第 0 片成功  -> 200
+  OK ★ C2 B 不能覆盖 A 的分片（403）  -> 403
+  OK ★ C3 B 不能查 A 的分片进度（403）  -> 403
+  OK ★ C4 B 不能合并 A 的 uploadId（403）  -> 403
+  OK C 服务仍 200
+=== D. ★/api/export/favorites 无登录态 + 默认口令 6688 + 导出全库 ===
+  OK ★ D1 不带登录 token 导出被拒（401）  -> status=401 bytes=22
+  OK D1b 带有效 token + zyt 仍可导出（机主用法）  -> 200
+  OK D2 带有效 token 但 key 错误被拒（403）  -> 403
+=== E. ★game:rematch 无阶段校验：打牌中途发一条就清局重开 ===
+  OK E1 建房  -> 745048
+  OK E2 发牌进入 game  -> bid
+  OK E2b 推进到打牌阶段 play  -> play
+  OK ★ E3 未结算时 rematch 被拒：没有重新发牌  -> before=play/[{"id": "c52", "r": "w", "s": "J", "v":   after=play/[{"id": "c52", "r": "w", "s": "J", "v":   game包数=0
+  OK E4 服务仍 200
+=== F. ★结算幂等：phase=over 后再发包，金币会不会重复结算 ===
+  OK F1 resign 产生 result  -> [{'t': 'result', 'gid': '745048', 'seat': 0, 'n': 3, 'rule': 'trio54', 'landlord': 0, 'winner': 1, 'result': {'winner': 1, 'landlord': 0, 'resign': Tr
+  OK ★ F2 over 后重复发包不再产生第二次结算  -> 重复 result 数=0
+=== G. ★WS 畸形帧：JSON null 会不会让服务进程崩溃（放在最后）===
+  OK ❗G1 发 JSON null 后服务仍存活  -> before=200 after=200
+  OK G2 其它畸形帧后服务仍存活  -> 200
+
+=== v121 第五轮深查: 21 PASS / 0 FAIL ===

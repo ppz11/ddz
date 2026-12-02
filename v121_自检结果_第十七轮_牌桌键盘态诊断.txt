@@ -1,0 +1,391 @@
+
+===== KB=0 可视区=390 =====
+{
+ "inner": [
+  844,
+  390
+ ],
+ "vv": {
+  "w": 844,
+  "h": 390,
+  "ot": 0,
+  "ol": 0,
+  "scale": 1
+ },
+ "trans": {
+  "app": {
+   "transform": "none",
+   "position": "fixed",
+   "z": "auto",
+   "display": "block"
+  },
+  "pages": {
+   "transform": "none",
+   "position": "relative",
+   "z": "auto",
+   "display": "block"
+  },
+  "page-play": {
+   "transform": "none",
+   "position": "absolute",
+   "z": "auto",
+   "display": "block"
+  },
+  "tchat": {
+   "transform": "none",
+   "position": "absolute",
+   "z": "70",
+   "display": "flex"
+  },
+  "tc-in": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "block"
+  },
+  "tc-send": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "grid"
+  },
+  "btn-table-chat": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "grid"
+  }
+ },
+ "rects": {
+  "app": [
+   0,
+   0,
+   844,
+   390
+  ],
+  "pages": [
+   0,
+   56,
+   844,
+   303
+  ],
+  "page-play": [
+   0,
+   56,
+   844,
+   303
+  ],
+  "tchat": [
+   473,
+   166,
+   365,
+   127
+  ],
+  "tc-in": [
+   480,
+   258,
+   321,
+   29
+  ],
+  "tc-send": [
+   805,
+   260,
+   26,
+   26
+  ],
+  "btn-table-chat": [
+   783,
+   185,
+   51,
+   51
+  ]
+ },
+ "hits": {
+  "tc-in": {
+   "found": true,
+   "n": 1055,
+   "first": [
+    489,
+    258
+   ],
+   "yRange": [
+    258,
+    285
+   ]
+  },
+  "tc-send": {
+   "found": true,
+   "n": 65,
+   "first": [
+    810,
+    261
+   ],
+   "yRange": [
+    261,
+    285
+   ]
+  }
+ }
+}
+发送后 tc-in 还在? False
+
+===== KB=140 可视区=250 =====
+{
+ "inner": [
+  844,
+  250
+ ],
+ "vv": {
+  "w": 844,
+  "h": 250,
+  "ot": 0,
+  "ol": 0,
+  "scale": 1
+ },
+ "trans": {
+  "app": {
+   "transform": "none",
+   "position": "fixed",
+   "z": "auto",
+   "display": "block"
+  },
+  "pages": {
+   "transform": "none",
+   "position": "relative",
+   "z": "auto",
+   "display": "block"
+  },
+  "page-play": {
+   "transform": "none",
+   "position": "absolute",
+   "z": "auto",
+   "display": "block"
+  },
+  "tchat": {
+   "transform": "none",
+   "position": "absolute",
+   "z": "70",
+   "display": "flex"
+  },
+  "tc-in": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "block"
+  },
+  "tc-send": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "grid"
+  },
+  "btn-table-chat": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "grid"
+  }
+ },
+ "rects": {
+  "app": [
+   0,
+   0,
+   844,
+   250
+  ],
+  "pages": [
+   0,
+   0,
+   844,
+   219
+  ],
+  "page-play": [
+   0,
+   0,
+   844,
+   219
+  ],
+  "tchat": [
+   473,
+   61,
+   365,
+   92
+  ],
+  "tc-in": [
+   480,
+   118,
+   321,
+   29
+  ],
+  "tc-send": [
+   805,
+   120,
+   26,
+   26
+  ],
+  "btn-table-chat": [
+   791,
+   174,
+   43,
+   43
+  ]
+ },
+ "hits": {
+  "tc-in": {
+   "found": true,
+   "n": 956,
+   "first": [
+    486,
+    120
+   ],
+   "yRange": [
+    120,
+    144
+   ]
+  },
+  "tc-send": {
+   "found": true,
+   "n": 65,
+   "first": [
+    813,
+    120
+   ],
+   "yRange": [
+    120,
+    144
+   ]
+  }
+ }
+}
+发送后 tc-in 还在? False
+
+===== KB=200 可视区=190 =====
+{
+ "inner": [
+  844,
+  190
+ ],
+ "vv": {
+  "w": 844,
+  "h": 190,
+  "ot": 0,
+  "ol": 0,
+  "scale": 1
+ },
+ "trans": {
+  "app": {
+   "transform": "none",
+   "position": "fixed",
+   "z": "auto",
+   "display": "block"
+  },
+  "pages": {
+   "transform": "none",
+   "position": "relative",
+   "z": "auto",
+   "display": "block"
+  },
+  "page-play": {
+   "transform": "none",
+   "position": "absolute",
+   "z": "auto",
+   "display": "block"
+  },
+  "tchat": {
+   "transform": "none",
+   "position": "absolute",
+   "z": "70",
+   "display": "flex"
+  },
+  "tc-in": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "block"
+  },
+  "tc-send": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "grid"
+  },
+  "btn-table-chat": {
+   "transform": "none",
+   "position": "static",
+   "z": "auto",
+   "display": "grid"
+  }
+ },
+ "rects": {
+  "app": [
+   0,
+   0,
+   844,
+   190
+  ],
+  "pages": [
+   0,
+   0,
+   844,
+   159
+  ],
+  "page-play": [
+   0,
+   0,
+   844,
+   159
+  ],
+  "tchat": [
+   473,
+   26,
+   365,
+   67
+  ],
+  "tc-in": [
+   480,
+   63,
+   321,
+   29
+  ],
+  "tc-send": [
+   805,
+   65,
+   26,
+   26
+  ],
+  "btn-table-chat": [
+   791,
+   174,
+   43,
+   43
+  ]
+ },
+ "hits": {
+  "tc-in": {
+   "found": true,
+   "n": 1055,
+   "first": [
+    489,
+    63
+   ],
+   "yRange": [
+    63,
+    90
+   ]
+  },
+  "tc-send": {
+   "found": true,
+   "n": 65,
+   "first": [
+    810,
+    66
+   ],
+   "yRange": [
+    66,
+    90
+   ]
+  }
+ }
+}
+发送后 tc-in 还在? False
+DONE

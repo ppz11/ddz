@@ -1,0 +1,16 @@
+  OK ★ 登录页文案=切换账号  -> 切换账号
+  OK ★ 我的页文案=切换账号  -> 切换账号
+  OK ★ 包内 index.html 含键盘避让修复
+  OK ★ 包本体·键盘态大厅输入框自动避让后仍可点  -> INPUT#join-input
+  OK ★ 包本体·键盘态真敲 6 位
+  OK ★ 包本体·键盘态「加入」按钮可点  -> BUTTON#btn-join
+  OK 包本体·会话 composer 真可见
+  OK ★ 包本体·键盘态聊天输入框可点  -> DIV#c-input
+  OK ★ 包本体·键盘态发送键可点  -> DIV#c-send
+  OK ★ 包本体·键盘态气泡真出现
+  OK ★ 包本体·房间聊天发送键不被出牌盖住  -> DIV#tc-send
+  OK ★ 包本体·结算「再来一局」不被操作栏盖住  -> BUTTON#rs-again
+  OK ★ 包本体·结算「返回大厅」不被操作栏盖住  -> BUTTON#rs-home
+  OK 包本体 0 个 JS 异常  -> []
+
+=== 新正式包解压本体冒烟: 14 PASS / 0 FAIL ===

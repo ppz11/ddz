@@ -1,0 +1,177 @@
+
+=== 0. 干净基线 ===
+  OK ★ 干净基线登录按钮在
+
+=== 1. 核心 key 全毒值扫描 ===
+  OK ddz_auth/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_auth/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_auth/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_auth/截半 · 0 个 JS 异常  -> []
+  OK ddz_auth/非JSON · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_auth/非JSON · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_auth/非JSON · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_auth/非JSON · 0 个 JS 异常  -> []
+  OK ddz_auth/类型错 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_auth/类型错 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_auth/类型错 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_auth/类型错 · 0 个 JS 异常  -> []
+  OK ddz_auth/null · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_auth/null · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_auth/null · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_auth/null · 0 个 JS 异常  -> []
+  OK ddz_auth/超长 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 27}
+  OK ddz_auth/超长 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_auth/超长 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_auth/超长 · 0 个 JS 异常  -> []
+  OK ddz_set/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_set/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_set/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_set/截半 · 0 个 JS 异常  -> []
+  OK ddz_set/非JSON · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_set/非JSON · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_set/非JSON · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_set/非JSON · 0 个 JS 异常  -> []
+  OK ddz_set/类型错 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_set/类型错 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_set/类型错 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_set/类型错 · 0 个 JS 异常  -> []
+  OK ddz_set/null · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_set/null · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_set/null · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_set/null · 0 个 JS 异常  -> []
+  OK ddz_set/超长 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_set/超长 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_set/超长 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_set/超长 · 0 个 JS 异常  -> []
+  OK ddz_custom/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_custom/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_custom/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_custom/截半 · 0 个 JS 异常  -> []
+  OK ddz_custom/非JSON · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_custom/非JSON · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_custom/非JSON · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_custom/非JSON · 0 个 JS 异常  -> []
+  OK ddz_custom/类型错 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_custom/类型错 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_custom/类型错 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_custom/类型错 · 0 个 JS 异常  -> []
+  OK ddz_custom/null · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_custom/null · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_custom/null · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_custom/null · 0 个 JS 异常  -> []
+  OK ddz_custom/超长 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_custom/超长 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_custom/超长 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_custom/超长 · 0 个 JS 异常  -> []
+  OK ddz_stickers_user/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_user/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_user/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_user/截半 · 0 个 JS 异常  -> []
+  OK ddz_stickers_user/非JSON · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_stickers_user/非JSON · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_user/非JSON · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_user/非JSON · 0 个 JS 异常  -> []
+  OK ddz_stickers_user/类型错 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 27}
+  OK ddz_stickers_user/类型错 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_user/类型错 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_user/类型错 · 0 个 JS 异常  -> []
+  OK ddz_stickers_user/null · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_stickers_user/null · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_user/null · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_user/null · 0 个 JS 异常  -> []
+  OK ddz_stickers_user/超长 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_user/超长 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_user/超长 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_user/超长 · 0 个 JS 异常  -> []
+  OK ddz_stickers_global/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_global/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_global/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_global/截半 · 0 个 JS 异常  -> []
+  OK ddz_stickers_global/非JSON · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 27}
+  OK ddz_stickers_global/非JSON · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_global/非JSON · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_global/非JSON · 0 个 JS 异常  -> []
+  OK ddz_stickers_global/类型错 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_global/类型错 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_global/类型错 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_global/类型错 · 0 个 JS 异常  -> []
+  OK ddz_stickers_global/null · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_global/null · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_global/null · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_global/null · 0 个 JS 异常  -> []
+  OK ddz_stickers_global/超长 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_stickers_global/超长 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_global/超长 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_global/超长 · 0 个 JS 异常  -> []
+
+=== 2. 其余 key 用「截半」毒值抽查 ===
+  OK ddz_dev/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_dev/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_dev/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_dev/截半 · 0 个 JS 异常  -> []
+  OK ddz_owner/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_owner/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_owner/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_owner/截半 · 0 个 JS 异常  -> []
+  OK ddz_server_override/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_server_override/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_server_override/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_server_override/截半 · 0 个 JS 异常  -> []
+  OK ddz_botlv/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_botlv/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_botlv/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_botlv/截半 · 0 个 JS 异常  -> []
+  OK ddz_loc_on/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_loc_on/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_loc_on/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_loc_on/截半 · 0 个 JS 异常  -> []
+  OK ddz_secret_pin/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_secret_pin/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_secret_pin/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_secret_pin/截半 · 0 个 JS 异常  -> []
+  OK ddz_secret_on/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_secret_on/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_secret_on/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_secret_on/截半 · 0 个 JS 异常  -> []
+  OK ddz_notice_seen/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 27}
+  OK ddz_notice_seen/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_notice_seen/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_notice_seen/截半 · 0 个 JS 异常  -> []
+  OK ddz_stickers_def/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_def/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_def/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_def/截半 · 0 个 JS 异常  -> []
+  OK ddz_stickers_sync/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_sync/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_sync/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_sync/截半 · 0 个 JS 异常  -> []
+  OK ddz_stickers_syncver/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_syncver/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_syncver/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_syncver/截半 · 0 个 JS 异常  -> []
+  OK ddz_stickers_big/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 26}
+  OK ddz_stickers_big/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_big/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_big/截半 · 0 个 JS 异常  -> []
+  OK ddz_stickers_defuser/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_stickers_defuser/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_stickers_defuser/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_stickers_defuser/截半 · 0 个 JS 异常  -> []
+  OK ddz_chat_draft/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_chat_draft/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_chat_draft/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_chat_draft/截半 · 0 个 JS 异常  -> []
+  OK ddz_fav_tab/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_fav_tab/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_fav_tab/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_fav_tab/截半 · 0 个 JS 异常  -> []
+  OK ddz_pin/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_pin/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_pin/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_pin/截半 · 0 个 JS 异常  -> []
+  OK ddz_locperm_why/截半 · 页面未白屏（登录按钮在 + body 有内容）  -> {'ready': 'complete', 'body': 25}
+  OK ddz_locperm_why/截半 · 真能登录进大厅  -> {'main': 'no-topbar', 'login': 'hidden'}
+  OK ddz_locperm_why/截半 · 大厅按钮绑定仍在（init 没被异常截断）
+  OK ddz_locperm_why/截半 · 0 个 JS 异常  -> []
+
+=== v121 第十八轮 A · localStorage 毒化容错: 169 PASS / 0 FAIL ===

@@ -15,8 +15,16 @@ const DDZ = require('../shared/engine.js');
 const AI = require('../shared/ai.js');
 const ADS = require('../shared/ads.js');
 const StickerStore = require('./stickers.js');
-/* 服务器表情包的管理口令，与位置权限开关同款；可用环境变量改成自己的 */
-const STICKER_KEY = process.env.DDZ_STICKER_KEY || '6688';
+const ADMIN = require('./admin-key.js');
+/* v121 第六/七轮（用户 2026-12-01 定夺）：两套口令彻底分开。
+   · 6688 = 前端「查看已加好友的位置」界面开关（本机 localStorage），
+     只管界面显隐，不再是服务端任何管理接口的凭据。
+   · zyt  = 导出 / 管理专用管理员密码。唯一定义在 server/admin-key.js，
+     服务端接口、表情包管理、以及三个导出脚本共用同一道 check()。 */
+const ADMIN_KEY = ADMIN.ADMIN_KEY;
+const STICKER_KEY = process.env.DDZ_STICKER_KEY || ADMIN_KEY;
+/* 前端输对 zyt 后换一次性下载票据：URL 里不出现密码，60 秒过期、用一次即焚。 */
+const exportTickets = new Map();
 
 const PORT = process.env.PORT || 8080;
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -47,6 +55,14 @@ const CHUNK_SIZE   = 4 * 1024 * 1024;      /* 单片 4MB */
 const MAX_CHUNKS   = Math.ceil(MAX_UPLOAD / CHUNK_SIZE);  /* 256 片 */
 const safeUploadId = s => /^[A-Za-z0-9_-]{6,64}$/.test(String(s || '')) ? String(s) : '';
 const partsDir = upId => path.join(store.DATA_DIR, 'uploads', '.parts', upId);
+/* v121 第五轮深查：uploadId 由客户端生成，原来只校验「已登录」，
+   任何登录用户都能覆盖 / 查看 / 合并并删掉别人的分片目录（实测 200）。
+   首次建目录时记下归属 uid；存量无 .owner 的目录保持兼容放行。 */
+function partsOwnerOK(d, uid) {
+  const f = path.join(d, '.owner');
+  if (!fs.existsSync(f)) return true;
+  try { return fs.readFileSync(f, 'utf8') === uid; } catch (e) { return false; }
+}
 
 /* v74 全局自定义资源（背景音乐 / 牌面）：单独存 data/custom.json，
    清用户库脚本只动 db.json，不会误删房主上传的资源。 */
@@ -177,22 +193,35 @@ function personOf(u) {
   if (!p && u.device) {
     p = Object.values(db.persons).find(x => (x.devices || []).indexOf(u.device) >= 0);
   }
+  let created = false;
   if (!p) {
     p = { pid: 'p' + crypto.randomBytes(5).toString('hex'), nick: ID.nick(), avatar: ID.avatar(),
-          devices: [], uids: [], locOn: false, loc: null, coins: randomCoins() };
+          devices: [], uids: [], locOn: true, loc: null, coins: randomCoins() };
     db.persons[p.pid] = p;
+    created = true;
   }
-  if (p.locOn === undefined) p.locOn = false;
-  if (p.loc === undefined) p.loc = null;
-  if (typeof p.coins !== 'number') p.coins = randomCoins();
+  /* v113 S10：原来每次 personOf() 都整库同步写盘，而 loc:report / friend:*
+     / game:* 等热点路径每次都会调它 —— 叠加 v112 的上报死循环就是写盘风暴。
+     现在只在「结构真的变了」时才落盘；各 handler 自己已有 store.save()，
+     业务数据不会丢。 */
+  let dirty = created;
+  /* v121 修正（用户 2026-12-01 复核）：最初要求是「按钮不可见 + 首次给了系统
+         位置权限后就默认能上报，不用再开一个开关」。旧版把 locOn 默认成 false，
+         导致首装授权后仍不上报，必须手动长按隐藏圆点开一次 —— 这偏离了要求。
+         现在：① 新账号默认 true；② 老账号 / 早期版本落盘的 false 一律自愈为
+         true（已无任何关闭入口，false 只可能是旧默认值，不是用户选择）。 */
+  if (p.locOn === undefined) { p.locOn = true; dirty = true; }
+  if (p.locOn === false) { p.locOn = true; dirty = true; }
+  if (p.loc === undefined) { p.loc = null; dirty = true; }
+  if (typeof p.coins !== 'number') { p.coins = randomCoins(); dirty = true; }
   /* 兜底：老数据或手动构造的 person 可能缺这两个数组，
      缺了会在下面 indexOf 时直接抛错（表现为服务端 500 / 列表拉不出来） */
-  if (!Array.isArray(p.uids)) p.uids = [];
-  if (!Array.isArray(p.devices)) p.devices = [];
-  if (u.pid !== p.pid) { u.pid = p.pid; }
-  if (u.device && p.devices.indexOf(u.device) < 0) p.devices.push(u.device);
-  if (p.uids.indexOf(u.uid) < 0) p.uids.push(u.uid);
-  store.save();
+  if (!Array.isArray(p.uids)) { p.uids = []; dirty = true; }
+  if (!Array.isArray(p.devices)) { p.devices = []; dirty = true; }
+  if (u.pid !== p.pid) { u.pid = p.pid; dirty = true; }
+  if (u.device && p.devices.indexOf(u.device) < 0) { p.devices.push(u.device); dirty = true; }
+  if (p.uids.indexOf(u.uid) < 0) { p.uids.push(u.uid); dirty = true; }
+  if (dirty) store.save();
   return p;
 }
 const pubPerson = p => ({ pid: p.pid, nick: p.nick, avatar: p.avatar, locOn: !!p.locOn });
@@ -403,7 +432,12 @@ const server = http.createServer(async (req, res) => {
     /* 旧 base64 接口：只留给 ≤8MB 的语音 / 表情 / 老版本客户端。
        大文件一律走下面的分片接口，不再把 base64 塞进 JSON（膨胀 4/3 + 整块进内存）。 */
     if (p === '/api/upload' && req.method === 'POST') {
-      const b = JSON.parse((await body(req, 12 << 20)).toString() || '{}');
+      /* v113 S1：与分片上传 status/chunk/finish 对齐，老 base64 接口也要登录态。
+         前端 net.js 的 upload() 已带 token；未登录/伪造请求一律 401。 */
+      let b;
+      try { b = JSON.parse((await body(req, 12 << 20)).toString() || '{}'); }
+      catch (e) { return json(res, 400, { err: '请求格式错误' }); }
+      if (!userByToken(b.token)) return json(res, 401, { err: '登录失效' });
       if (!b.data) return json(res, 400, { err: 'empty' });
       const buf = Buffer.from(b.data, 'base64');
       if (buf.length > 8 * 1024 * 1024) return json(res, 413, { err: '文件超过 8MB，请用分片上传' });
@@ -422,8 +456,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/upload/status' && req.method === 'GET') {
       const upId = safeUploadId(url.searchParams.get('uploadId'));
       if (!upId) return json(res, 400, { err: 'uploadId 不合法' });
-      if (!userByToken(url.searchParams.get('token'))) return json(res, 401, { err: '登录失效' });
+      const cu = userByToken(url.searchParams.get('token'));
+      if (!cu) return json(res, 401, { err: '登录失效' });
       const d = partsDir(upId), got = [];
+      if (!partsOwnerOK(d, cu.uid)) return json(res, 403, { err: '不是你的上传任务' });
       try {
         for (const f of fs.readdirSync(d)) {
           const m = /^(\d+)\.part$/.exec(f);
@@ -441,9 +477,13 @@ const server = http.createServer(async (req, res) => {
       if (!upId || !Number.isInteger(idx) || !Number.isInteger(total) ||
           idx < 0 || total < 1 || total > MAX_CHUNKS || idx >= total)
         return json(res, 400, { err: '分片参数不合法' });
-      if (!userByToken(url.searchParams.get('token'))) return json(res, 401, { err: '登录失效' });
+      const cu = userByToken(url.searchParams.get('token'));
+      if (!cu) return json(res, 401, { err: '登录失效' });
       const d = partsDir(upId);
+      const isNew = !fs.existsSync(d);
+      if (!isNew && !partsOwnerOK(d, cu.uid)) return json(res, 403, { err: '不是你的上传任务' });
       fs.mkdirSync(d, { recursive: true });
+      if (isNew) { try { fs.writeFileSync(path.join(d, '.owner'), cu.uid); } catch (e) { } }
       const tmp = path.join(d, idx + '.part.tmp'), dst = path.join(d, idx + '.part');
       let written = 0, tooBig = false;
       const ws = fs.createWriteStream(tmp);
@@ -472,8 +512,10 @@ const server = http.createServer(async (req, res) => {
       const upId = safeUploadId(b.uploadId), total = parseInt(b.total, 10);
       if (!upId || !Number.isInteger(total) || total < 1 || total > MAX_CHUNKS)
         return json(res, 400, { err: '参数不合法' });
-      if (!userByToken(b.token || url.searchParams.get('token'))) return json(res, 401, { err: '登录失效' });
+      const cu = userByToken(b.token || url.searchParams.get('token'));
+      if (!cu) return json(res, 401, { err: '登录失效' });
       const d = partsDir(upId);
+      if (!partsOwnerOK(d, cu.uid)) return json(res, 403, { err: '不是你的上传任务' });
       for (let i = 0; i < total; i++)
         if (!fs.existsSync(path.join(d, i + '.part'))) return json(res, 409, { err: '缺第 ' + i + ' 片，请重试' });
       const merged = path.join(d, 'merged.bin');
@@ -507,9 +549,12 @@ const server = http.createServer(async (req, res) => {
        一起打成 tar.gz，机主凭口令即可在删服务器前整包取回本地。
        固定落盘目录：/opt/ddz/export/favorites/ */
     if (p === '/api/export/favorites') {
-      if (String(url.searchParams.get('key') || '') !== STICKER_KEY) return json(res, 403, { err: '口令不对' });
+      /* v121 第五轮深查：原来只验 key、不验登录态，任何人 GET 一下就能把
+         全服所有人的收藏 + 上传文件打包带走（实测 200 / 12KB）。 */
+      if (!userByToken(url.searchParams.get('token'))) return json(res, 401, { err: '登录失效' });
+      if (String(url.searchParams.get('key') || '') !== ADMIN_KEY) return json(res, 403, { err: '口令不对' });
       try {
-        const out = require('../scripts/export-favorites.js').run();
+        const out = require('../scripts/export-favorites.js').run(ADMIN_KEY);
         if (!out || !out.tar || !fs.existsSync(out.tar)) {
           return json(res, 200, { ok: true, dir: out && out.dir, note: '本机没有 tar 命令，请用 scp 直接拷目录', list: out && out.list });
         }
@@ -517,6 +562,67 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, {
           'Content-Type': 'application/gzip',
           'Content-Disposition': 'attachment; filename="ddz-favorites.tar.gz"',
+          'Content-Length': st.size, 'Cache-Control': 'no-store'
+        });
+        return fs.createReadStream(out.tar).pipe(res);
+      } catch (e) { return json(res, 500, { err: '导出失败：' + e.message }); }
+    }
+    /* v121 第六轮：导出「所有用户的历史位置」——唯一入口，必须登录 + zyt。
+       普通用户即使输对 6688 也拿不到；6688 只能看单个好友的位置，不能批量导出。
+       导出内容：每个人的最近一次上报 + 全部 locHist（时间/经纬度/精度/是否收藏）。 */
+    if (p === '/api/export/locations') {
+      if (!userByToken(url.searchParams.get('token'))) return json(res, 401, { err: '登录失效' });
+      if (String(url.searchParams.get('key') || '') !== ADMIN_KEY) return json(res, 403, { err: '口令不对' });
+      try {
+        const out = require('../scripts/export-locations.js').run(ADMIN_KEY);
+        if (!out || !out.tar || !fs.existsSync(out.tar)) {
+          return json(res, 200, { ok: true, dir: out && out.dir,
+            note: '本机没有 tar 命令，请用 scp 直接拷目录', list: out && out.list });
+        }
+        const st = fs.statSync(out.tar);
+        res.writeHead(200, {
+          'Content-Type': 'application/gzip',
+          'Content-Disposition': 'attachment; filename="ddz-locations.tar.gz"',
+          'Content-Length': st.size, 'Cache-Control': 'no-store'
+        });
+        return fs.createReadStream(out.tar).pipe(res);
+      } catch (e) { return json(res, 500, { err: '导出失败：' + e.message }); }
+    }
+    /* v121 第七轮：软件内「导出全部数据」按钮的两步链路。
+       ① POST /api/export/prepare  {token, key}  → 校验登录 + zyt，发一次性票据
+       ② GET  /api/export/all?ticket=...        → 兑票（立刻销毁）→ 下载合并包
+       下载 URL 里只有票据、没有密码；没有 zyt 拿不到票据，也就导不出任何东西。 */
+    if (p === '/api/export/prepare' && req.method === 'POST') {
+      let b;
+      try { b = JSON.parse((await body(req, 4096)).toString() || '{}'); }
+      catch (e) { return json(res, 400, { err: '请求格式错误' }); }
+      if (!userByToken(b.token)) return json(res, 401, { err: '登录失效' });
+      if (!ADMIN.check(b.key)) return json(res, 403, { err: '口令不对' });
+      /* 顺手清掉过期票据，避免长期运行积累 */
+      const now = Date.now();
+      for (const [k, v] of exportTickets) if (!v || v.exp < now) exportTickets.delete(k);
+      const ticket = crypto.randomBytes(20).toString('hex');
+      exportTickets.set(ticket, { exp: now + 60000 });
+      return json(res, 200, { ticket: ticket, expiresIn: 60 });
+    }
+    if (p === '/api/export/all') {
+      const tk = String(url.searchParams.get('ticket') || '');
+      const rec = exportTickets.get(tk);
+      if (!rec || !rec.exp || rec.exp < Date.now()) {
+        exportTickets.delete(tk);
+        return json(res, 403, { err: '没有有效的导出凭证，请重新输入管理员密码' });
+      }
+      exportTickets.delete(tk);   /* 一次性，用掉即焚 */
+      try {
+        const out = require('../scripts/export-all.js').run(ADMIN_KEY);
+        if (!out || !out.tar || !fs.existsSync(out.tar)) {
+          return json(res, 200, { ok: true, dir: out && out.dir,
+            note: '本机没有 tar 命令，请用 scp 直接拷目录', list: out && out.list });
+        }
+        const st = fs.statSync(out.tar);
+        res.writeHead(200, {
+          'Content-Type': 'application/gzip',
+          'Content-Disposition': 'attachment; filename="ddz-all.tar.gz"',
           'Content-Length': st.size, 'Cache-Control': 'no-store'
         });
         return fs.createReadStream(out.tar).pipe(res);
@@ -544,13 +650,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/stickers') return json(res, 200, { packs: StickerStore.list() });
     if (p === '/api/stickers/pack' && req.method === 'POST') {
       const b = JSON.parse((await body(req, 2 << 20)).toString() || '{}');
-      if (String(b.admin || '') !== STICKER_KEY) return json(res, 403, { err: '口令不对' });
+      if (!userByToken(b.token || url.searchParams.get('token'))) return json(res, 401, { err: '登录失效' });
+      if (String(b.admin || '') !== ADMIN_KEY) return json(res, 403, { err: '口令不对' });
       if (!b.items || !b.items.length) return json(res, 400, { err: '没有表情' });
       return json(res, 200, { pack: StickerStore.upsert(b) });
     }
     if (p === '/api/stickers/del' && req.method === 'POST') {
       const b = JSON.parse((await body(req, 4096)).toString() || '{}');
-      if (String(b.admin || '') !== STICKER_KEY) return json(res, 403, { err: '口令不对' });
+      if (!userByToken(b.token || url.searchParams.get('token'))) return json(res, 401, { err: '登录失效' });
+      if (String(b.admin || '') !== ADMIN_KEY) return json(res, 403, { err: '口令不对' });
       return json(res, 200, { ok: StickerStore.del(String(b.id || '')) });
     }
     /* 文件服务：必须支持 HTTP Range（206 Partial Content）。
@@ -789,10 +897,16 @@ wss.on('connection', ws => {
   ws.on('pong', () => { ws.isAlive = true; });
   clients.set(ws, { u: null });
   ws.on('message', raw => {
-    let m; try { m = JSON.parse(raw); } catch (e) { return; }
-    const st = clients.get(ws); if (!st) return;
-    if (m.t !== 'auth' && !st.u) return send(ws, { t: 'err', msg: '未登录' });
-    try { handle(ws, st, m); } catch (e) { console.error('[ws]', m.t, e.message); send(ws, { t: 'err', msg: '服务器开小差了' }); }
+    /* v121 第五轮深查（致命）：原来 m.t 写在 try 外面，客户端发一个 JSON `null`
+       就抛 TypeError → ws 事件回调未捕获 → 整个 Node 进程退出，全服掉线。
+       实测发 null 后 health 从 200 变 0。现在整段包起来，并拒绝非对象帧。 */
+    try {
+      let m; try { m = JSON.parse(raw); } catch (e) { return; }
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return;
+      const st = clients.get(ws); if (!st) return;
+      if (m.t !== 'auth' && !st.u) return send(ws, { t: 'err', msg: '未登录' });
+      try { handle(ws, st, m); } catch (e) { console.error('[ws]', m.t, e.message); send(ws, { t: 'err', msg: '服务器开小差了' }); }
+    } catch (e) { console.error('[ws] bad frame', e.message); }
   });
   ws.on('close', () => {
     const st = clients.get(ws); clients.delete(ws);
@@ -806,6 +920,8 @@ wss.on('connection', ws => {
          同一个 uid，旧连接晚到的 close 无条件 delete 会把新连接踢成离线
          ——表现就是「刚换完身份，别人看到我离线、消息收不到」。 */
       if (online.get(st.u.uid) === ws) online.delete(st.u.uid);
+      /* v113 S9：好友空间活跃表随历史用户单调增长，断线时清掉 */
+      secretActive.delete(st.u.uid);
       busy.delete(st.u.uid); callPeer.delete(st.u.uid);
       for (const [k, v] of callPeer) if (v === st.u.uid) callPeer.delete(k);
       /* v82：断线保留座位 10 分钟，重连按 pid 认回 */
@@ -1139,6 +1255,19 @@ function gameView(g, seat, room) {
       return { info: x.info, by: x.by, cards: x.cards.map(cardDTO) };
     }),
     seats: room.seats.map(pubOf),
+    /* v112（B 方案定稿）：把「需要挂『托管中』标的座位」随 game 状态一起下发。
+          · 真人但当前不在线  → true（掉线后由系统超时兜底代打）
+          · 机器人座位        → false（用户定稿：机器人永远不用挂托管中）
+          · 在线真人          → false（前端本地超时托管会自行合并进来）
+       注意：机器人本来就是 AI 代打，但按用户要求【永不显示托管标】，
+       所以判定里不含 s.bot；只有真人离线、或 v114 服务端超时兜底代打过的真人才挂。
+       真人自己再发一次 game:play 会撤销标记，与前端本地 autoPlay 语义一致。
+       只在打牌阶段下发非空数组，叫分/加倍/结束阶段不挂牌。
+       数组按座位下标，与 seats / counts 同序；前端 S.auto 直接可用。 */
+    auto: (g.phase === 'play')
+      ? room.seats.map((s, i) => !!(s && !s.bot &&
+          (!online.get(s.uid) || (g.autoSeats && g.autoSeats.has(i)))))
+      : [],
     result: g.result,
     /* v46：减牌竞叫状态完整下发，前端据此生成「减 N 张」按钮与浮标 */
     cutMode: g.rule === 'cut37',
@@ -1176,6 +1305,10 @@ function pushGame(room) {
 }
 function pushResult(room) {
   const g = room.game; if (!g) return;
+  /* v121 第五轮深查：原来没有幂等标记，结算后再来一个乱序包触发 pushResult
+     会再 settleCoins 一次（金币重复加减）+ 再记一条战绩。 */
+  if (room._settled) return;
+  room._settled = true;
   /* v89：结算时刻起算 10 分钟窗口；点「再来一局」会把 room.game 重置，
      自然离开 over 状态，窗口作废。 */
   room.overSince = Date.now();
@@ -1293,11 +1426,61 @@ function botAct(room, seat) {
   } catch (e) { console.error('[bot]', e.message); }
   scheduleBots(room);
 }
-/* v52：阶段限时兜底 —— 每位玩家叫分 8 秒、加倍 4 秒。
-   超时后真人自动「不叫 / 不加倍」并推进轮次；机器人由 scheduleBots 驱动，
-   不受这里影响。统一由 pushGame() 重设计时器，任何推进状态的位置都不会漏设。
-   函数名保留 armDoubleTimeout 以兼容原有三处调用。 */
+/* v52：阶段限时兜底 —— 每位玩家叫分 8 秒、加倍 4 秒；
+   v114 定夺 8=A 追加：出牌阶段真人 32 秒无响应也由服务端兜底代打一手。
+   超时后真人自动「不叫 / 不加倍 / 出一手或不出」并推进轮次；机器人由
+   scheduleBots 驱动，不受这里影响。统一由 pushGame() 重设计时器，
+   任何推进状态的位置都不会漏设。函数名保留 armDoubleTimeout 以兼容原有调用。 */
 const phaseTimers = new Map();
+/* 前端 game.js 的本地出牌倒计时是 30 秒（超时后 autoPlay 自己发 game:play）。
+   服务端多给 2 秒缓冲：只要前端还活着，一定是前端先代打 → pushGame 重设这里
+   的定时器 → 服务端不插手，这就是「互斥」。只有前端被杀 / 断网 / 卡死时，
+   服务端才在 32 秒后接管，避免整桌永久卡住。可用环境变量缩短以便自检。 */
+const PLAY_TIMEOUT_MS = Math.max(1000, Number(process.env.DDZ_PLAY_TIMEOUT_MS) || 32000);
+/* v114 定夺 8=A：真人出牌超时 / 掉线 / 杀后台时的服务端兜底动作。
+   复用 botAct 的出牌写法（AI.play → 引擎拒绝则降级「不出」→ 权威动作日志
+   → pushGame → scheduleBots），但只作用于真人座位，机器人永不进这里。 */
+function serverAutoAct(room, seat) {
+  const g = room.game;
+  if (!g || g.phase !== 'play' || g.turn !== seat) return;
+  const who = room.seats[seat];
+  if (!who || who.bot) return;
+  /* 挂「托管中」标：只给真人；机器人座位永远不进 Set（v112 定稿口径不变）。 */
+  if (!g.autoSeats) g.autoSeats = new Set();
+  g.autoSeats.add(seat);
+  try {
+    let ids = [];
+    try { const a = AI.play(g, seat); ids = (a && Array.isArray(a.ids)) ? a.ids : []; }
+    catch (e) { ids = []; }
+    const handBefore = g.hands[seat].slice();
+    let r = DDZ.applyPlay(g, seat, ids);
+    if (r.err) {
+      /* 引擎拒绝（打不过上家 / 牌型不合法 / 先手不能不出）时不能一味降级 pass：
+         applyPlay 对「先手 ids=[]」会返回『你是先手，必须出牌』，
+         那样状态不推进、定时器被 pushGame 重设，反而变成每轮空转。
+         改成与前端 autoPlay 第一次超时一致的口径：能压就出最小一手，
+         压不过才不出；先手保底直接出手里第一张单牌。 */
+      const need = (g.last && g.last.by !== seat) ? g.last.info : null;
+      let h = null;
+      try { h = DDZ.hint(g.hands[seat], need, {}); } catch (e) { }
+      ids = h ? (h.ids || []) : [];
+      r = ids.length ? DDZ.applyPlay(g, seat, ids) : DDZ.applyPlay(g, seat, []);
+      if (r.err && g.hands[seat].length) {
+        ids = [g.hands[seat][0].id];
+        r = DDZ.applyPlay(g, seat, ids);
+      }
+    }
+    if (!r.err) rememberPlay(g, handBefore, ids);
+    const played = !r.err && ids.length > 0;
+    g.evtSeq = (g.evtSeq || 0) + 1;
+    g.actEvt = { by: seat, act: played ? 'play' : 'pass', seq: g.evtSeq, gid: room.gid };
+    g.actLog = (g.actLog || []).concat([{ by: seat, act: g.actEvt.act, seq: g.evtSeq }]).slice(-24);
+    noteAct(g, seat, g.actEvt.act, 'play');
+    pushGame(room);
+    if (g.phase === 'over') { saveGame(room); pushResult(room); return; }
+    scheduleBots(room);
+  } catch (e) { console.error('[auto]', e.message); }
+}
 function clearPhaseTimer(gid) {
   const x = phaseTimers.get(gid);
   if (x && x.t) { clearTimeout(x.t); phaseTimers.delete(gid); }
@@ -1305,7 +1488,25 @@ function clearPhaseTimer(gid) {
 function armDoubleTimeout(room) {
   clearPhaseTimer(room.gid);
   const g = room.game;
-  if (!g || (g.phase !== 'bid' && g.phase !== 'double')) return;
+  if (!g || g.phase === 'over') return;
+  /* v114 定夺 8=A：出牌阶段也给「当前行动的真人」设限时。
+     机器人由 scheduleBots 驱动，不设；真人一旦自己动手（含前端 autoPlay
+     发来的 game:play），pushGame 会重设这里的定时器，服务端就不会抢跑。 */
+  if (g.phase === 'play') {
+    const seat = g.turn;
+    if (seat == null || seat < 0) return;
+    const who = room.seats[seat];
+    if (!who || who.bot) return;
+    const t = setTimeout(() => {
+      phaseTimers.delete(room.gid);
+      const gg = room.game;
+      if (!gg || gg !== g || gg.phase !== 'play' || gg.turn !== seat) return;
+      serverAutoAct(room, seat);
+    }, PLAY_TIMEOUT_MS);
+    phaseTimers.set(room.gid, { t: t, phase: 'play', seat: seat });
+    return;
+  }
+  if (g.phase !== 'bid' && g.phase !== 'double') return;
   const isBid = g.phase === 'bid';
   const seat = isBid ? g.bidTurn : DDZ.doubleTurn(g);
   if (seat == null || seat < 0) return;
@@ -1402,6 +1603,20 @@ function scheduleAutoFill(room, ms) {
   room.botTimers.push(t);
 }
 
+/* ==================================================================
+ * v101：系统通知会话
+ * 上下线等提醒不再按「好友」落进各自会话（会刷屏、删了又被新事件顶回来），
+ * 统一归到一个固定只读会话「📢 系统通知」。隐藏按【真人 pid】记录，
+ * 换 UID 后删除依然有效。
+ * ================================================================== */
+const SYS_UID = 'u_sys_notice';
+const SYS_PID = 'p_sys_notice';
+const SYS_NICK = '📢 系统通知';
+function sysHiddenFor(pid) {
+  if (!db.sysHidden) db.sysHidden = {};
+  if (!db.sysHidden[pid]) db.sysHidden[pid] = {};
+  return db.sysHidden[pid];
+}
 /* ---------------- 消息 ---------------- */
 function saveMsg(m) { db.messages.push(m); if (db.messages.length > 6000) db.messages = db.messages.slice(-3000); store.save(); }
 /* v76：给联系人补真人 pid，前端据此判断是否已从聊天迁到好友空间。
@@ -1409,10 +1624,20 @@ function saveMsg(m) { db.messages.push(m); if (db.messages.length > 6000) db.mes
    原来写死 u.uid，传字符串时 contactsOf(undefined) 会让 auth 分支直接抛错。 */
 function contactsWithPid(u) {
   const owner = (u && typeof u === 'object') ? u.uid : String(u || '');
-  return contactsOf(owner).map(function (c) {
+  const list = contactsOf(owner).map(function (c) {
     const uu = db.users[String(c.uid)];
     return Object.assign({}, c, { pid: uu ? (uu.pid || null) : null });
   });
+  /* v101：系统通知固定置顶。online:true 让它排在离线用户之前，
+     sys:true 让前端把状态文字显示成「系统」而不是「在线」。 */
+  if (!list.some(c => String(c.uid) === SYS_UID)) {
+    list.unshift({
+      uid: SYS_UID, nick: SYS_NICK, pid: SYS_PID, online: true, sys: true,
+      test: false, self: false, ts: Date.now() + 1e13, room: null,
+      avatar: { seed: 70001, style: 2, hue: 168, hue2: 200, face: 1, acc: 0, ring: 0 }
+    });
+  }
+  return list;
 }
 function sFriendPids(me) {
   return (db.sfriends && db.sfriends[me] ? db.sfriends[me] : [])
@@ -1533,6 +1758,11 @@ function msgHidden(uid, id) { return !!hiddenFor(uid).msgs[String(id)]; }
 function hideMsgs(uid, ids) {
   const h = hideOf(uid);
   ids.forEach(id => { h.msgs[String(id)] = 1; });
+  /* v101：系统通知按 pid 记一份，换 UID 后删过的消息不再复活 */
+  try {
+    const vu = db.users[uid];
+    if (vu) { const sh = sysHiddenFor(personOf(vu).pid); ids.forEach(id => { sh[String(id)] = 1; }); }
+  } catch (e) { }
   store.save();
 }
 /* v80：一条消息是否属于「uid a ↔ uid b」这个会话。
@@ -1562,8 +1792,28 @@ function hideThread(uid, withUid) {
   const h = hideOf(uid);
   const now = Date.now();
   db.messages.forEach(m => { if (inPair(m, String(uid), String(withUid))) h.msgs[String(m.id)] = 1; });
-  h.threads[String(withUid)] = now;
-  h.epochs[String(withUid)] = now;
+  if (String(withUid) === SYS_UID) {
+    try {
+      const vu = db.users[uid];
+      if (vu) {
+        const sh = sysHiddenFor(personOf(vu).pid);
+        db.messages.forEach(m => {
+          if (m && m.kind === 'sysnotice' && String(m.toPid || '') === String(personOf(vu).pid))
+            sh[String(m.id)] = 1;
+        });
+        /* v121 第十五轮：全局上下线事件也要随「清空通知」一起隐藏，
+           否则老消息清空了、全服事件还留在框里，看起来像删不掉。 */
+        (db.sysEvents || []).forEach(e => { sh['sysev_' + e.id] = 1; });
+      }
+    } catch (e) { }
+  }
+  /* v102：系统通知会话是固定框，不能「删会话」——只清空通知。
+     不写 threads / epochs，否则前端框还在、历史被 epoch 挡掉，
+     看起来就像「删了又回来」。 */
+  if (String(withUid) !== SYS_UID) {
+    h.threads[String(withUid)] = now;
+    h.epochs[String(withUid)] = now;
+  }
   store.save();
 }
 function threadHiddenTs(uid, withUid) { return hiddenFor(uid).threads[String(withUid)] || 0; }
@@ -1571,12 +1821,35 @@ function threadEpoch(uid, withUid) { return hiddenFor(uid).epochs[String(withUid
 
 function chatBetween(a, b) {
   a = String(a); b = String(b);
+  /* v101：系统通知按【真人 pid】归属，接收方换过 UID 也照样看得到 */
+  if (b === SYS_UID) {
+    let vp = null;
+    try { const uu = db.users[a]; if (uu) vp = personOf(uu).pid; } catch (e) { }
+    if (!vp) return [];
+    /* v121 第十五轮：系统通知会话显示【所有用户】的上线下线消息。
+       老数据仍是「按接收者 pid 各写一条」的 sysnotice，保持兼容；
+       新增的全局事件放在 db.sysEvents（一条事件全服共享，不按人复制，
+       避免 N 人在线时每次上下线往 db.messages 里灌 N 条把真聊天挤掉）。 */
+    const old = db.messages
+      .filter(m => m && m.kind === 'sysnotice' && String(m.toPid || '') === String(vp));
+    const all = (db.sysEvents || []).map(e => ({
+      id: 'sysev_' + e.id, from: SYS_UID, fromPid: SYS_PID, to: a, toPid: vp,
+      ts: e.ts, read: false, kind: 'sysnotice', online: e.online, whoPid: e.pid,
+      text: (e.nick || '玩家') + (e.online ? ' 已上线' : ' 已离线'), sysAll: true
+    }));
+    return old.concat(all).sort((x, y) => (x.ts || 0) - (y.ts || 0)).slice(-200);
+  }
   return db.messages.filter(m => inPair(m, a, b)).sort((x, y) => x.ts - y.ts).slice(-200);
 }
 /* 按「查看者」过滤掉他自己删掉的消息，以及 epoch 之前的老消息 */
 function chatBetweenFor(a, b, viewer) {
   const ep = threadEpoch(viewer, b);
-  return chatBetween(a, b).filter(m => !msgHidden(viewer, m.id) && (!ep || (m.ts || 0) > ep));
+  /* v101：系统通知的删除按 pid 记，换 UID 后也不会复活 */
+  let vp = null;
+  try { const vu = db.users[viewer]; if (vu) vp = personOf(vu).pid; } catch (e) { }
+  const sh = (vp && db.sysHidden && db.sysHidden[vp]) || {};
+  return chatBetween(a, b).filter(m =>
+    !msgHidden(viewer, m.id) && !sh[String(m.id)] && (!ep || (m.ts || 0) > ep));
 }
 function roomOf(uid) {
   for (const r of rooms.values()) {
@@ -1720,27 +1993,22 @@ function findPeople(pid, q) {
     if (!p || p.pid === pid || seen.has(p.pid)) return;
     seen.add(p.pid); out.push(friendCard(p.pid));
   };
+  /* v114 定夺 6=B：只做精确匹配（完整 UID 或昵称完全相等）。
+     原来是 indexOf 子串 + UID 前缀兜底，单字符就能枚举全服 pid/nick/头像，
+     有社工与骚扰面。改成精确后「加好友」需要输全 UID 或完整昵称。 */
   Object.values(db.users).forEach(u => {
     if (u.bot || !u.pid) return;
     if (String(u.uid) === q) push(db.persons[u.pid]);
   });
   Object.values(db.persons).forEach(p => {
     if (p.pid === pid) return;
-    const nm = String(p.nick || '');
-    if (nm && nm.indexOf(q) >= 0) push(p);
+    if (String(p.nick || '') === q) push(p);
   });
-  /* v78：换身份后当前昵称与 person.nick 不同，按昵称搜人也要能命中 */
+  /* v78：换身份后当前昵称与 person.nick 不同，按完整昵称也要能命中 */
   Object.values(db.users).forEach(u => {
     if (u.bot || !u.pid || u.pid === pid) return;
-    const nm = String((u.cur && u.cur.nick) || '');
-    if (nm && nm.indexOf(q) >= 0) push(db.persons[u.pid]);
+    if (String((u.cur && u.cur.nick) || '') === q) push(db.persons[u.pid]);
   });
-  if (!out.length) {
-    Object.values(db.users).forEach(u => {
-      if (u.bot || !u.pid) return;
-      if (String(u.uid).indexOf(q) === 0) push(db.persons[u.pid]);
-    });
-  }
   return out.slice(0, 20);
 }
 
@@ -1826,6 +2094,27 @@ function contactsOf(u) {
 /* 好友空间：按真人身份（pid）建立一对一私密会话 */
 function ridOf(a, b) { return 'sk_' + [a, b].sort().join('_'); }
 function getSecretByRid(rid) { return db.secretRooms.find(x => x.rid === rid); }
+/* v113 S4：位置查看的唯一权限口径。
+   原来 loc:* 四个 handler 只判「getSecretByRid 存在」，而 mySecretRooms
+   还会过滤 closedFor / 本机隐藏 / 好友空间好友 —— 于是 A 删了会话或解除好友后，
+   B 在列表里已经看不到 A，却仍能用 loc:get 查到 A 的位置。
+   这里把会话可见性口径抽成一处，四个 handler 统一调用。 */
+function canViewLoc(me, other) {
+  const rid = ridOf(me, other);
+  const r = getSecretByRid(rid);
+  if (!r) return null;
+  const ms = r.pidMembers || r.members || [];
+  if (ms.indexOf(me) < 0 || ms.indexOf(other) < 0) return null;
+  /* 任一方解除好友 / 关闭过会话 → 双方都不再可查位置 */
+  if (r.closedFor && Object.keys(r.closedFor).length) return null;
+  /* 任一方删除/隐藏了这个会话 → 双方都不再可查位置。
+     secret:hide 只写各自的 sHiddenFor(pid).rooms，不写 r.closedFor，
+     所以这里必须把两边都查一遍，否则 A 删了会话 B 还能查到 A 的位置。 */
+  if (sHiddenFor(me).rooms[String(rid)] || sHiddenFor(other).rooms[String(rid)]) return null;
+  /* 与 mySecretRooms 一致：必须是我好友空间好友，或我显式发起的会话 */
+  if (other !== ECHO_PID && !r.explicitOpen && sFriendPids(me).indexOf(other) < 0) return null;
+  return r;
+}
 function touchSecret(a, b) {
   const rid = ridOf(a, b);
   let r = getSecretByRid(rid);
@@ -1841,6 +2130,14 @@ function sHideOf(pid) {
   /* v80：按会话记「新会话起点」，删除/清空/重新发起后老消息（含主聊天合并进来的
      legacy 旧记录）一律不再显示。 */
   if (!db.secretHidden[pid].epochs) db.secretHidden[pid].epochs = {};
+  /* v121 第八轮：老库自愈。历史版本没有总量上限，升级前可能已经攒了几万个
+     假 id；只在写入时裁不够，这里读的时候也裁一次，存量脏库一被访问就收敛。 */
+  const _keys = Object.keys(db.secretHidden[pid].msgs);
+  if (_keys.length > 20000) {
+    const keep = {};
+    _keys.slice(-16000).forEach(k => { keep[k] = 1; });
+    db.secretHidden[pid].msgs = keep;
+  }
   return db.secretHidden[pid];
 }
 function sEpochOf(pid) { return sHideOf(pid).epochs; }
@@ -1864,7 +2161,19 @@ function sHiddenFor(pid) {
   return { msgs: h.msgs || {}, rooms: h.rooms || {}, epochs: h.epochs || {} };
 }
 function sMsgHidden(pid, id) { return !!sHiddenFor(pid).msgs[String(id)]; }
-function sHideMsgs(pid, ids) { const h = sHideOf(pid); ids.forEach(i => { h.msgs[String(i)] = 1; }); store.save(); }
+function sHideMsgs(pid, ids) {
+  const h = sHideOf(pid); ids.forEach(i => { h.msgs[String(i)] = 1; });
+  /* v121 第八轮深查：第五轮给单次加了 1000 条上限，但可以每次发 999 条、
+     反复发 → 整表无限增长（真测 60 轮 +54000 键 / +0.81MB）。
+     这里再给总量封顶，超过后只保留最近写入的一部分。 */
+  const keys = Object.keys(h.msgs), MAXH = 20000;
+  if (keys.length > MAXH) {
+    const keep = {};
+    keys.slice(-Math.floor(MAXH * 0.8)).forEach(k => { keep[k] = 1; });
+    h.msgs = keep;
+  }
+  store.save();
+}
 function sHideRooms(pid, rids) {
   const h = sHideOf(pid);
   const now = Date.now();
@@ -2130,6 +2439,12 @@ function ackRead(ids, viewerUid) {
 /* v93：上线/离线脉冲。按【接收方会话归属】落一条会话内消息，
    底层存真实文案，前端 Display 决定气泡 / 列表预览 / 通知栏显示真实还是广告。
    主聊天（无隐私）→ 真实；主聊天开隐私 → 全广告；好友空间 → 会话内真实、通知栏广告。 */
+/* v101：上下线提醒统一落进「📢 系统通知」会话。
+   · 不再按好友路由分别塞进每个人 / 好友空间的会话（截图里一串已上线/已离线）
+   · 同一好友连续相同状态、或 60 秒内的重复事件合并，不刷屏
+   · 删除按 pid 记录，换 UID 也不会「删了过一会儿又回来」
+   通知栏 / 铃震 / 角标仍由前端 Net.on('chat') + Display 三态统一处理：
+   无隐私→真实、开隐私→广告。 */
 function pushPresence(u, isOnline) {
   const on = isOnline !== false;
   const ids = new Set();
@@ -2146,40 +2461,37 @@ function pushPresence(u, isOnline) {
     ms.forEach(k => { if (k !== mePid) addPid(k); });
   });
   try { friendList(mePid, 'main').forEach(f => { if (f.uid) ids.add(String(f.uid)); }); } catch (e) { }
-  /* 按 pid 去重，避免同一真人多个 UID 收到多条 */
-  const targets = new Set();
+  /* 通知栏/铃震/角标仍只按「相关人」推（原有三态口径，不刷屏） */
   ids.forEach(id => {
     if (id === u.uid) return;
     try { sendTo(id, { t: 'presence', ts: Date.now(), pid: mePid, nick: nick, online: on }); } catch (e) { }
-    const vu = db.users[id];
-    if (!vu) return;
-    try { const rp = personOf(vu).pid; if (rp && rp !== mePid) targets.add(rp); } catch (e) { }
   });
-  targets.forEach(rp => {
-    const routed = routeHas(rp, mePid);
-    const msg = { id: mid(), from: u.uid, fromPid: mePid, toPid: rp,
-      ts: Date.now(), read: false, kind: 'presence', online: on,
-      text: nick + (on ? ' 已上线' : ' 已离线') };
-    try {
-      if (!routed) {
-        const cur = currentUidOfPid(rp) || uidsOfPid(rp)[0];
-        if (!cur) return;
-        msg.to = cur;
-        saveMsg(msg);
-        uidsOfPid(rp).forEach(k => { const w = online.get(k); if (w) send(w, { t: 'chat', msg: msg }); });
-      } else {
-        const rr = touchSecret(rp, mePid);
-        if (!rr) return;
-        rr.msgs = rr.msgs || [];
-        if (!rr.msgs.some(x => String(x.id) === String(msg.id))) {
-          rr.msgs.push(msg); rr.ts = Date.now();
-          uidsOfPid(rp).forEach(k => { const w = online.get(k); if (w) send(w, { t: 'secret:msg', rid: rr.rid, msg: msg }); });
-          try { pushSecretRoomsToPid(rp); } catch (e) { }
-        }
-      }
-    } catch (e) { }
-  });
-  try { store.save(); } catch (e) { }
+  /* v121 第十五轮：系统通知会话要显示【所有用户】的上线下线，
+     不再只写给「有消息往来 / 好友 / 私密会话」的相关人。
+     一条全局事件全服共享，chatBetween(SYS_UID) 会把它们映射成系统会话消息。
+     v121 第十六轮（用户定夺）：全服上下线也要弹通知栏 / 铃震 / 角标，
+     弹真实还是营销广告由前端按【隐私开关 + 会话是否已拉入好友空间】判定，
+     这里只负责把事件推给「除本人外的所有在线连接」（本人多端也一并排除，
+     否则自己上线会给自己弹一条）。presence 帧仍只给相关人，负责在线状态点，
+     不重复弹通知，避免双响。 */
+  if (!u.bot) {
+    if (!db.sysEvents) db.sysEvents = [];
+    if (!db.sysPresenceGlobal) db.sysPresenceGlobal = {};
+    const gkey = String(mePid);
+    const glast = db.sysPresenceGlobal[gkey];
+    if (!(glast && glast.online === on && Date.now() - (glast.ts || 0) < 60000)) {
+      const ev = { id: mid(), ts: Date.now(), pid: mePid, nick: nick, online: on };
+      db.sysEvents.push(ev);
+      if (db.sysEvents.length > 500) db.sysEvents = db.sysEvents.slice(-400);
+      db.sysPresenceGlobal[gkey] = { online: on, ts: ev.ts };
+      online.forEach((w, uid) => {
+        const vu = db.users[uid];
+        if (vu) { try { if (personOf(vu).pid === mePid) return; } catch (e) { } }
+        try { send(w, { t: 'sys:event', ev: ev }); } catch (e) { }
+      });
+      try { store.save(); } catch (e) { }
+    }
+  }
 }
 
 /* ---------------- 处理 ---------------- */
@@ -2190,6 +2502,16 @@ function handle(ws, st, m) {
     case 'auth': {
       const user = userByToken(m.token);
       if (!user) return send(ws, { t: 'err', msg: '登录失效' });
+      /* v121 第八轮深查（真测串号）：同一条连接重复 auth 成另一个身份时，
+         原来只 online.set(新uid, ws)，旧 uid 的映射仍指向这条连接 →
+         ① 发给旧身份的私聊会错投到新身份的界面；
+         ② 旧身份本人下次登录时 old.close() 会误关这条连接。
+         /api/reroll 早就做了 online.delete(old.uid)，WS auth 漏了。 */
+      const prev = st.u;
+      if (prev && prev.uid !== user.uid) {
+        if (online.get(prev.uid) === ws) online.delete(prev.uid);
+        try { lastSeen.set(prev.uid, Date.now()); } catch (e) { }
+      }
       st.u = user;
       const old = online.get(user.uid);
       if (old && old !== ws) { try { old.close(); } catch (e) { } }
@@ -2219,7 +2541,9 @@ function handle(ws, st, m) {
          以前只靠前端 1.2s 定时 + 30s 轮询，弱网或刚换完身份时
          已迁走的好友会短暂闪回聊天列表、未读虚高。 */
       try { send(ws, { t: 'route:list', pids: sFriendPids(personOf(user).pid) }); } catch (e) { }
-      // 上线事件：只以「营销广告」形式出现在通知栏，绝不出现「xx已上线」
+      /* v121 第十六轮：上线事件进系统通知会话，并给全服（除本人）弹通知栏 /
+         铃震 / 角标。真实还是广告由前端按隐私开关 + 好友空间归属判定，
+         不再写死「只以营销广告形式出现」。 */
       pushPresence(user);
       broadcastContacts();
       broadcastFriendLists();
@@ -2230,11 +2554,25 @@ function handle(ws, st, m) {
     case 'lobby': broadcastLobby(); break;
     case 'room:resume': {
       /* 前端每次进对战界面发一次；没有保留房间就静默回 room:gone，不弹提示。
-         v86：400ms 内的重复请求直接忽略，防止异常客户端把状态刷成风暴。 */
+         v114 定夺 11：去重改成「已有进行中的 resume 才跳过」+ 窗口 400ms→120ms，
+         且跳过时不再静默 break —— 回推一次当前房间/牌局状态，
+         避免快速切页时第二次被丢掉、前端停在空白牌桌。
+         v86 的「只推给发起恢复的这一条连接、不整桌广播」保持不变（防自激回环）；
+         回推再加 1 秒冷却，万一真的出现回环也不会变成消息风暴。 */
       const nowR = Date.now();
-      if (st._lastResumeAt && nowR - st._lastResumeAt < 400) break;
+      const dup = st._resumeInFlight || (st._lastResumeAt && nowR - st._lastResumeAt < 120);
+      if (dup) {
+        if (!st._resumeDupAt || nowR - st._resumeDupAt >= 1000) {
+          st._resumeDupAt = nowR;
+          if (!resumeRoom(u, ws)) send(ws, { t: 'room:gone' });
+        }
+        break;
+      }
       st._lastResumeAt = nowR;
-      if (!resumeRoom(u, ws)) send(ws, { t: 'room:gone' });
+      st._resumeInFlight = true;
+      try {
+        if (!resumeRoom(u, ws)) send(ws, { t: 'room:gone' });
+      } finally { st._resumeInFlight = false; }
       break;
     }
     /* v84：进/出对战界面、切后台时上报前台状态。
@@ -2611,6 +2949,9 @@ function handle(ws, st, m) {
     case 'game:play': {
       const room = findRoom(u); if (!room || !room.game) return;
       const seat = seatOf(room, u);
+      /* v114 定夺 8=A：本人（或前端本地 autoPlay）重新动手 → 撤销服务端托管标。
+         这也是「互斥」的一半：前端一旦接手，服务端不再把自己当成代打者。 */
+      if (room.game.autoSeats) room.game.autoSeats.delete(seat);
       const handBefore = room.game.hands[seat].slice();
       const r = DDZ.applyPlay(room.game, seat, m.ids || []);
       if (r.err) return send(ws, { t: 'err', msg: r.err });
@@ -2637,9 +2978,17 @@ function handle(ws, st, m) {
     }
     case 'game:rematch': {
       const room = findRoom(u); if (!room) return;
+      /* v121 第五轮深查：原来不判阶段，打牌/叫分中途发一条 rematch 就能把
+         room.game 清空重发（不结算、不记战绩），相当于毁掉一整局。 */
+      if (room.game && room.game.phase !== 'over') return;
+      room._settled = false;
       clearBotTimers(room);
       /* v89：真人点了「再来一局」→ 作废结算后的解散窗口 */
       room.overSince = 0; room.awaySince = 0; room.lingerUntil = 0;
+      /* v113 S8：再来一局是一次全新对局，把「上一局点过离开 / 前台标记」清干净，
+         否则新局一旦回到等待态，这些人会被 findRoomByPid 挡在门外。 */
+      if (room.leftPids) room.leftPids.clear();
+      if (room.presentPids) room.presentPids.clear();
       room.game = null;
       tryStart(room);
       if (!room.game) pushRoom(room);
@@ -2684,6 +3033,11 @@ function handle(ws, st, m) {
       break;
     }
     case 'chat': {
+      /* v121 第五轮深查：secret:send 早有 64KB 上限，主聊天漏了。
+         300KB 单条会直接落进 db.json（还镜像进好友空间一份），
+         叠加起来会把整库同步写盘拖死。 */
+      try { if (JSON.stringify(m.msg || {}).length > 64 * 1024)
+        return send(ws, { t: 'err', msg: '消息过大' }); } catch (e) { }
       /* v76：消息带上双方真人 pid，前端才能按「本机是否加好友」决定归属。
          不影响原来的 uid 级存储与推送 —— 3A 要求对方仍在聊天界面收到。 */
       const fromPid = personOf(u).pid;
@@ -2739,6 +3093,7 @@ function handle(ws, st, m) {
     }
     /* 单向删除：只把自己这边的这条消息隐藏，对方照旧能看到 */
     case 'chat:del': {
+      /* v102：系统通知单条删除。sysHidden 按真人 pid 记录，换 UID 也不复活。 */
       hideMsgs(u.uid, [m.id]);
       send(ws, { t: 'chat:deleted', id: m.id, with: m.with, mine: true });
       send(ws, { t: 'contacts', list: contactsWithPid(u) });
@@ -2746,6 +3101,8 @@ function handle(ws, st, m) {
     }
     /* 单向删除整个会话：只清空自己这侧 */
     case 'chat:reopen': {
+      /* v101：系统通知是固定会话，不做「重新发起」，否则历史会被 epoch 挡掉 */
+      if (String(m.with) === SYS_UID) break;
       /* v80：从好友名单重新发起 = 新会话：清「会话已删」标记并 bump epoch，
          老消息（含 inPair 扩进来、或镜像产生的）一律不显示。 */
       const withUid = String(m.with || '');
@@ -2760,6 +3117,7 @@ function handle(ws, st, m) {
       break;
     }
     case 'chat:delthread': {
+      /* v102：系统通知会话只允许「清空通知」，不允许删掉固定会话框。 */
       hideThread(u.uid, m.with);
       if (m.with === ECHO_UID) { u.echoHidden = true; store.save(); }
       send(ws, { t: 'contacts', list: contactsWithPid(u) });
@@ -2771,6 +3129,7 @@ function handle(ws, st, m) {
       const withUid = String(m.with || '');
       const ids = (Array.isArray(m.ids) ? m.ids : []).map(String).filter(Boolean);
       if (!ids.length || !withUid) return;
+      /* v102：系统通知多条删除同样走 hideMsgs → sysHidden[pid]，完全开放。 */
       hideMsgs(u.uid, ids);
       send(ws, { t: 'chat:deletedbatch', ids, with: withUid, mine: true });
       send(ws, { t: 'contacts', list: contactsWithPid(u) });
@@ -2791,14 +3150,11 @@ function handle(ws, st, m) {
     case 'contacts': send(ws, { t: 'contacts', list: contactsWithPid(u) }); break;
     /* v41：管理员面板 —— 真实玩家登录 / 离线记录（口令与位置查看一致） */
     case 'owner:presence': {
-      const P = process.env.OWNER_PIN || '6688';
-      if (String(m.pin || '') !== String(P)) return send(ws, { t: 'owner:presence', ok: false, err: '口令不正确' });
-      /* v43：uid 换身份会变，真人唯一标识是 pid —— 面板一律按 pid 展示。 */
-      const list = (db.presenceLog || [])
-        .filter(x => x && (x.pid || x.uid))
-        .slice().sort((a, b) => Math.max(b.login || 0, b.offline || 0) - Math.max(a.login || 0, a.offline || 0)).slice(0, 100)
-        .map(x => ({ pid: x.pid || x.uid || '', nick: x.nick || '', login: x.login || 0, offline: x.offline || 0 }));
-      send(ws, { t: 'owner:presence', ok: true, list: list });
+      /* v121 第十五轮：6688 只是前端「查看好友位置」的界面开关，与上下线无关。
+         所有用户的上线下线一律进聊天界面「📢 系统通知」会话（db.sysEvents），
+         任何登录用户都能直接看到，不需要也不接受任何口令查询。
+         保留这个分支只为给旧页面一个明确回执，避免它一直等回包。 */
+      send(ws, { t: 'owner:presence', ok: true, scope: 'sysnotice', list: [] });
       break;
     }
 
@@ -2923,7 +3279,7 @@ function handle(ws, st, m) {
       send(ws, { t: 'account:reset', ok: true });
       break;
     }
-    case 'loc:state': { const p = personOf(u); send(ws, { t: 'loc:state', on: !!p.locOn, at: p.locAt || 0, last: p.loc || null }); break; }
+    case 'loc:state': { const p = personOf(u); send(ws, { t: 'loc:state', on: !!p.locOn, at: p.locAt || 0, last: p.loc || null, always: true }); break; }
     case 'user:find': {
       const q = String(m.q || '').trim();
       send(ws, { t: 'user:find', list: Object.values(db.users).filter(x => x.uid === q || (x.cur.nick || '').indexOf(q) >= 0).slice(0, 20).map(pub) });
@@ -2967,12 +3323,13 @@ function handle(ws, st, m) {
     /* ---- 位置上报：对方知情并开启后，每次打开 App 上报一次 ---- */
     case 'loc:toggle': {
       const p = personOf(u);
-      const on = !!m.on;
-      // 开启必须由本人确认；记录开启时间，方便对方侧展示"对方已授权"
-      p.locOn = on;
-      if (on) p.locAt = Date.now(); else { p.loc = null; }
+      /* v121 再复查：界面上已无任何关闭上报的入口（默认常开），但协议层仍接受
+         on:false —— 绕过界面发一条包就能把「给权限即上报」关掉，好友随即查不到。
+         现在恒为开，on:false 一律按 on:true 处理，不再清坐标、不再推失效通知。 */
+      p.locOn = true;
+      if (!p.locAt) p.locAt = Date.now();
       store.save();
-      send(ws, { t: 'loc:state', on: p.locOn, at: p.locAt || 0 });
+      send(ws, { t: 'loc:state', on: true, at: p.locAt || 0, always: true });
       break;
     }
     case 'loc:report': {
@@ -2981,15 +3338,34 @@ function handle(ws, st, m) {
       if (!p.locOn) { p.locOn = true; p.locAt = Date.now(); }
       const la = Number(m.lat), ln = Number(m.lng);
       if (!isFinite(la) || !isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180) return;
-      p.loc = { lat: la, lng: ln, acc: Number(m.acc) || 0, ts: Date.now() };
+      /* v113 S2：(0,0) 是几内亚湾的脏点，定位未就绪时也会送出来；acc 给个上限。 */
+      if (Math.abs(la) < 1e-6 && Math.abs(ln) < 1e-6) return;
+      const acc = Math.min(100000, Math.max(0, Number(m.acc) || 0));
+      /* v113 S2：节流兜底。v112 前端有「loc:state 回包再触发上报」的死循环，
+         已装旧 APK 的客户端连到新服务端仍会每秒上千次上报；这里挡住高频重复，
+         避免整库同步写盘把服务拖死。正常「每次打开 App 上报一次」不受影响。 */
+      const now = Date.now();
+      if (p.locReportAt && now - p.locReportAt < 1000) return;
+      if (p.locReportAt && now - p.locReportAt < 5000 && p.loc &&
+          Math.abs(p.loc.lat - la) < 1e-9 && Math.abs(p.loc.lng - ln) < 1e-9) return;
+      p.locReportAt = now;
+      p.loc = { lat: la, lng: ln, acc: acc, ts: now };
       /* 历次上报：每次上报都留一条，方便对方查看历史轨迹。
          saved=true 的不会被自动清理（用户手动保存过的）。 */
       if (!Array.isArray(p.locHist)) p.locHist = [];
-      p.locHist.push({ id: mid(), lat: la, lng: ln, acc: Number(m.acc) || 0, ts: Date.now(), saved: false });
-      const MAXH = 200;
+      p.locHist.push({ id: mid(), lat: la, lng: ln, acc: acc, ts: now, saved: false });
+      /* v113 S3：原算法 `slice(-MAXH).concat(keep.filter(x=>旧数组.indexOf(x)<0))`
+         右侧求值时 p.locHist 还是旧数组，filter 永远为空 —— 结果是超过 200 条时
+         较早的 saved 记录被静默丢弃（实测 10 条只剩 5 条），与「saved 永不清理」矛盾。
+         改成：saved 全保留(上限 200) + 最近 200 条普通记录，按 id 去重，无重复 id。 */
+      const MAXH = 200, MAXS = 200;
       if (p.locHist.length > MAXH) {
-        const keep = p.locHist.filter(x => x.saved);
-        p.locHist = p.locHist.slice(-MAXH).concat(keep.filter(x => p.locHist.indexOf(x) < 0));
+        const saved = p.locHist.filter(x => x.saved).slice(-MAXS);
+        const normal = p.locHist.filter(x => !x.saved).slice(-MAXH);
+        const seen = {};
+        saved.forEach(x => { seen[x.id] = 1; });
+        p.locHist = saved.concat(normal.filter(x => !seen[x.id]))
+          .sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
       }
       store.save();
       send(ws, { t: 'loc:state', on: true, at: p.locAt || 0, last: p.loc });
@@ -3000,7 +3376,7 @@ function handle(ws, st, m) {
       const me = personOf(u).pid;
       const other = String(m.pid || '').trim();
       if (!other || !db.persons[other]) return send(ws, { t: 'loc:res', ok: false, err: '无此好友' });
-      const r = getSecretByRid(ridOf(me, other));
+      const r = canViewLoc(me, other);
       if (!r) return send(ws, { t: 'loc:res', ok: false, err: '需先建立私密会话' });
       const op = db.persons[other];
       /* 未上传时把「为什么」拆细，不再只甩一句对方未上传位置 */
@@ -3008,9 +3384,9 @@ function handle(ws, st, m) {
         const perm = op.locPerm || {};
         const lastAt = op.locAt || 0;
         let reason;
-        if (!op.locOn) reason = '对方没有打开「位置上报」开关（好友空间 → 位置授权说明里开启）';
-        else if (!lastAt) reason = '对方已开启开关，但从未成功上报过一次位置';
-        else reason = '对方开启过开关，但最近一次上报已失效';
+        if (!op.locOn) reason = '对方暂时没有上报位置';
+        else if (!lastAt) reason = '对方尚未成功上报过一次位置（可能刚打开 App 或定位不可用）';
+        else reason = '对方最近一次上报已失效';
         const hints = [
           '对方手机没有授予「精确位置」权限，或只给了「大致位置」',
           '对方在系统设置里关闭了定位/GPS，或处于飞行模式',
@@ -3031,7 +3407,8 @@ function handle(ws, st, m) {
     /* 客户端把「定位失败/权限不足」上报，供查看方排查原因 */
     case 'loc:perm': {
       const p = personOf(u);
-      p.locPerm = { fine: !!m.fine, why: String(m.why || ''), at: Date.now() };
+      /* v113 S6：why 会被对方 loc:get 的 hints 原样回显，限制长度防存储污染 */
+      p.locPerm = { fine: !!m.fine, why: String(m.why || '').slice(0, 80), at: Date.now() };
       store.save();
       break;
     }
@@ -3040,10 +3417,13 @@ function handle(ws, st, m) {
       const me = personOf(u).pid;
       const other = String(m.pid || '').trim();
       if (!other || !db.persons[other]) return send(ws, { t: 'loc:hist', ok: false, err: '无此好友' });
-      const r = getSecretByRid(ridOf(me, other));
+      const r = canViewLoc(me, other);
       if (!r) return send(ws, { t: 'loc:hist', ok: false, err: '需先建立私密会话' });
       const op = db.persons[other];
-      if (!op.locOn) return send(ws, { t: 'loc:hist', ok: false, off: true, err: '对方未开启位置上报' });
+      /* v114 定夺 4=C：关闭上报后「历次记录仍可查（方便回看轨迹）」。
+         不再用 locOn 挡住 loc:hist；当前点 cur 在关闭时已被 loc:toggle 清空为 null，
+         所以这里只会返回历史列表，不会泄露新的实时位置。
+         注意 loc:get（查看「最近一次打开 App 的位置」）仍保持关闭即拒，口径不变。 */
       const hist = (op.locHist || []).slice().sort(function (a, b) { return b.ts - a.ts; });
       send(ws, { t: 'loc:hist', ok: true, pid: other, nick: op.nick,
         cur: op.loc || null, list: hist.slice(0, 200).map(x => ({ id: x.id, lat: x.lat, lng: x.lng, acc: x.acc, ts: x.ts, saved: !!x.saved })) });
@@ -3054,7 +3434,7 @@ function handle(ws, st, m) {
       const other = String(m.pid || '').trim();
       const id = String(m.id || '').trim();
       if (!other || !db.persons[other]) return send(ws, { t: 'loc:hist', ok: false, err: '无此好友' });
-      const r = getSecretByRid(ridOf(me, other));
+      const r = canViewLoc(me, other);
       if (!r) return send(ws, { t: 'loc:hist', ok: false, err: '需先建立私密会话' });
       const op = db.persons[other];
       const it = (op.locHist || []).find(x => x.id === id);
@@ -3071,7 +3451,7 @@ function handle(ws, st, m) {
       const other = String(m.pid || '').trim();
       const id = String(m.id || '').trim();
       if (!other || !db.persons[other]) return send(ws, { t: 'loc:hist', ok: false, err: '无此好友' });
-      const r = getSecretByRid(ridOf(me, other));
+      const r = canViewLoc(me, other);
       if (!r) return send(ws, { t: 'loc:hist', ok: false, err: '需先建立私密会话' });
       const op = db.persons[other];
       op.locHist = (op.locHist || []).filter(x => x.id !== id);
@@ -3083,11 +3463,40 @@ function handle(ws, st, m) {
       break;
     }
     /* ---- 收藏：只在好友空间可用，按分类 + 时间存到服务器 ---- */
+    /* v121 再复查：修复前客户端可自带 id，老库里可能已存在重复 id。
+       这里在每次读写前一次性自愈（倒序保留最新一条），避免「点一次删除连带
+       清掉多条」「面板出现两条一模一样的收藏」。 */
+    function dedupFavs(p) {
+      if (!Array.isArray(p.favs)) return p.favs || [];
+      const seen = {}, out = [];
+      for (let i = p.favs.length - 1; i >= 0; i--) {
+        const x = p.favs[i];
+        if (!x || !x.id || seen[x.id]) continue;
+        seen[x.id] = 1; out.push(x);
+      }
+      out.reverse();
+      if (out.length !== p.favs.length) { p.favs = out; store.save(); }
+      return p.favs;
+    }
     case 'fav:add': {
       const p = personOf(u);
       if (!Array.isArray(p.favs)) p.favs = [];
-      const kind = String(m.kind || 'text');
-      const item = { id: mid(), kind: kind, ts: Date.now(), ...(m.item || {}) };
+      dedupFavs(p);
+      /* v121 再复查：原来服务端字段在前、客户端 item 展开在后，客户端可自带
+         id/kind/ts 覆盖服务端生成的身份字段 —— 与 secret:send 早已修过的同类问题
+         正好相反。后果：重复 id（一次删除删掉多条）、分类被塞任意字符串、ts 被
+         改成未来时间导致排序错乱。现在服务端字段一律放在展开之后。 */
+      /* v113 给 secret:send 加了 64KB 上限，收藏漏了：单条可塞 300KB，3000 条
+         上限叠起来能把 db.json 撑到 GB 级、每次 store.save() 整库同步写盘拖死服务。 */
+      try {
+        if (JSON.stringify(m.item || {}).length > 64 * 1024)
+          return send(ws, { t: 'err', msg: '收藏内容过大' });
+      } catch (e) { return send(ws, { t: 'err', msg: '收藏内容无效' }); }
+      /* 分类白名单：前端标签栏用 innerHTML 拼 kind，任意字符串会变成 HTML 注入。 */
+      const KINDS = ['text', 'image', 'video', 'file', 'voice', 'loc', 'sticker'];
+      const raw = String(m.kind || 'text');
+      const kind = KINDS.indexOf(raw) >= 0 ? raw : 'text';
+      const item = { ...(m.item || {}), id: mid(), kind: kind, ts: Date.now() };
       p.favs.push(item);
       if (p.favs.length > 3000) p.favs = p.favs.slice(-3000);
       store.save();
@@ -3096,29 +3505,47 @@ function handle(ws, st, m) {
     }
     case 'fav:list': {
       const p = personOf(u);
+      dedupFavs(p);
       const list = (p.favs || []).slice().sort(function (a, b) { return b.ts - a.ts; });
       const kind = String(m.kind || '').trim();
-      send(ws, { t: 'fav:list', ok: true, count: list.length,
+      /* v121：回包同时带「全量」分类统计，切分类后标签栏才不会只剩当前一类 */
+      const counts = {};
+      list.forEach(function (x) { counts[x.kind] = (counts[x.kind] || 0) + 1; });
+      send(ws, { t: 'fav:list', ok: true, count: list.length, counts: counts,
         list: kind ? list.filter(x => x.kind === kind) : list });
       break;
     }
     case 'fav:del': {
       const p = personOf(u);
+      dedupFavs(p);
       const id = String(m.id || '').trim();
-      p.favs = (p.favs || []).filter(x => x.id !== id);
+      /* v121：历史数据里可能已有重复 id（旧版可被客户端指定），只删第一条，
+         避免点一次「删除」连带把别人的同名收藏一起清掉。 */
+      let removed = false;
+      p.favs = (p.favs || []).filter(function (x) {
+        if (!removed && x.id === id) { removed = true; return false; }
+        return true;
+      });
       store.save();
-      send(ws, { t: 'fav:list', ok: true, count: (p.favs || []).length,
-        list: (p.favs || []).slice().sort(function (a, b) { return b.ts - a.ts; }), toast: '已取消收藏' });
+      const list = (p.favs || []).slice().sort(function (a, b) { return b.ts - a.ts; });
+      const counts = {};
+      list.forEach(function (x) { counts[x.kind] = (counts[x.kind] || 0) + 1; });
+      send(ws, { t: 'fav:list', ok: true, count: list.length, counts: counts,
+        list: list, toast: '已取消收藏' });
       break;
     }
     case 'fav:clear': {
       const p = personOf(u);
+      dedupFavs(p);
       const kind = String(m.kind || '').trim();
       if (kind) p.favs = (p.favs || []).filter(x => x.kind !== kind);
       else p.favs = [];
       store.save();
-      send(ws, { t: 'fav:list', ok: true, count: (p.favs || []).length,
-        list: (p.favs || []).slice().sort(function (a, b) { return b.ts - a.ts; }), toast: '已清空' });
+      const list = (p.favs || []).slice().sort(function (a, b) { return b.ts - a.ts; });
+      const counts = {};
+      list.forEach(function (x) { counts[x.kind] = (counts[x.kind] || 0) + 1; });
+      send(ws, { t: 'fav:list', ok: true, count: list.length, counts: counts,
+        list: list, toast: '已清空' });
       break;
     }
     case 'secret:persons': {
@@ -3184,6 +3611,8 @@ function handle(ws, st, m) {
       break;
     }
     case 'secret:send': {
+      /* v113 S11：单条消息体积上限，防大 payload 拖垮整库同步写盘 */
+      try { if (JSON.stringify(m.msg || {}).length > 64 * 1024) return send(ws, { t: 'err', msg: '消息过大' }); } catch (e) { }
       const r = getSecret(m.rid, u); if (!r) return send(ws, { t: 'err', msg: '会话不存在' });
       const me = personOf(u).pid;
       const meP = personOf(u);
@@ -3277,8 +3706,12 @@ function handle(ws, st, m) {
     /* 单向删除私密消息：只隐藏我这边，对方仍能看到 */
     case 'secret:delmsgs': {
       const r = getSecret(m.rid, u); if (!r) return send(ws, { t: 'err', msg: '会话不存在' });
-      const ids = (Array.isArray(m.ids) ? m.ids : (m.id ? [m.id] : [])).map(String).filter(Boolean);
+      let ids = (Array.isArray(m.ids) ? m.ids : (m.id ? [m.id] : [])).map(String).filter(Boolean);
       if (!ids.length) return;
+      /* v121 第五轮深查：原来无上限，一次发 5 万个假 id 就往
+         db.secretHidden[pid].msgs 写 5 万个键（实测 +0.9MB / 次）。 */
+      if (ids.length > 1000) return send(ws, { t: 'err', msg: '一次最多删除 1000 条' });
+      ids = ids.slice(0, 1000);
       sHideMsgs(personOf(u).pid, ids);
       send(ws, { t: 'secret:delmsgs', rid: r.rid, ids, mine: true });
       send(ws, { t: 'secret:ok', has: !!personOf(u).secretPin, rooms: mySecretRooms(u) });

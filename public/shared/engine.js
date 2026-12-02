@@ -86,7 +86,8 @@
       return { type: 'straight', main: vals[vals.length - 1], len: n, name: '顺子' };
     if (n >= 6 && n % 2 === 0 && vals.length === n / 2 && allEq(cnt, vals, 2) && isRun(vals) && vals[vals.length - 1] <= 14)
       return { type: 'dstraight', main: vals[vals.length - 1], len: n, name: '连对' };
-    if (n >= 6 && n % 3 === 0 && vals.length === n / 3 && allEq(cnt, vals, 3) && isRun(vals) && vals[vals.length - 1] <= 14)
+    /* v102：纯飞机只认 6 张（两个连续三张）。9 张 / 12 张等更长连三张不再算飞机。 */
+    if (n === 6 && vals.length === 2 && allEq(cnt, vals, 3) && isRun(vals) && vals[vals.length - 1] <= 14)
       return { type: 'plane', main: vals[vals.length - 1], len: n, name: '飞机' };
 
     var triples = vals.filter(function (v) { return cnt[v] >= 3 && v <= 14; });
@@ -100,27 +101,35 @@
           return { type: 'four2p', main: q, len: 8, name: '四带两对' };
       }
     }
-    if (triples.length >= 2) {
-      var best = null;
-      for (i = 0; i < triples.length; i++) {
-        var run = [triples[i]];
-        for (j = i + 1; j < triples.length; j++) {
-          if (triples[j] === run[run.length - 1] + 1) run.push(triples[j]); else break;
-        }
-        if (!best || run.length > best.length) best = run;
-      }
-      if (best && best.length >= 2) {
-        var k = best.length, wing = n - 3 * k, okS = true, okP = true;
-        if (wing === k) {
-          vals.forEach(function (v) { if (best.indexOf(v) < 0 && cnt[v] > 2) okS = false; });
-          if (okS) return { type: 'plane1', main: best[k - 1], len: n, name: '飞机带单' };
-        }
-        if (wing === 2 * k) {
-          vals.forEach(function (v) {
-            if (best.indexOf(v) < 0) { if (cnt[v] !== 2) okP = false; }
-            else { if (cnt[v] - 3 !== 0) okP = false; }
-          });
-          if (okP) return { type: 'plane2', main: best[k - 1], len: n, name: '飞机带对' };
+    /* ==================================================================
+     * v102 用户定稿：飞机只支持三种张数，主体固定为「两个连续三张」
+     *   6 张  纯飞机            333444
+     *   8 张  各带一张单牌       333444 + 5 + 9
+     *  10 张  各带一对           333444 + 55 + 99
+     * 7 张 / 9 张 / 12 张 / 15 张以及 3 连以上主体一律不算飞机。
+     * 仍枚举所有起点，避免「手里还有 555（更长连续段）时只选 333444
+     * 却被按 3 连主体误判」那个老 bug。
+     * ================================================================== */
+    if (n === 6 || n === 8 || n === 10) {
+      var tri = vals.filter(function (v) { return cnt[v] === 3 && v <= 14; });
+      for (var s0 = 0; s0 < tri.length; s0++) {
+        var v1 = tri[s0], v2 = v1 + 1;
+        if (tri.indexOf(v2) < 0) continue;            /* 必须是连续两个三张 */
+        var body = [v1, v2];
+        if (!body.every(function (v) { return cnt[v] === 3; })) continue;
+        var others = vals.filter(function (v) { return body.indexOf(v) < 0; });
+        if (n === 6) {
+          if (!others.length) return { type: 'plane', main: v2, len: 6, name: '飞机' };
+        } else if (n === 8) {
+          /* 两张翅膀：各带一张单牌；若恰好是同一个点数的一对也接受，
+             仍按 8 张「飞机带单」处理，避免选了又出不了牌。 */
+          var wing8 = others.reduce(function (a, v) { return a + cnt[v]; }, 0);
+          if (wing8 === 2 && others.every(function (v) { return cnt[v] <= 2; }))
+            return { type: 'plane1', main: v2, len: 8, name: '飞机带单' };
+        } else {
+          /* 10 张：严格两个不同点数的对子（各带一对） */
+          if (others.length === 2 && others.every(function (v) { return cnt[v] === 2; }))
+            return { type: 'plane2', main: v2, len: 10, name: '飞机带对' };
         }
       }
     }
@@ -242,28 +251,44 @@
         if (ks.length === 2 && pc[ks[0]] === 2 && pc[ks[1]] === 2) res.push(q.concat(pw));
       }
     });
-    /* 飞机带单 / 飞机带对：同样漏了枚举 */
+    /* 飞机（v102）：只枚举 6 / 8 / 10 张，主体固定两个连续三张。
+       最后统一交给 parse(byId(...)) 过滤，提示和机器人都只会给出这三种。 */
     var tri = vals.filter(function (v) { return cnt[v] >= 3 && v <= 14; });
+    function combos(arr, k, start, cur, out) {
+      if (cur.length === k) { out.push(cur.slice()); return; }
+      for (var i2 = start; i2 < arr.length; i2++) {
+        cur.push(arr[i2]); combos(arr, k, i2 + 1, cur, out); cur.pop();
+      }
+    }
     for (i = 0; i < tri.length; i++) {
-      var run = [tri[i]];
-      for (j = i + 1; j < tri.length; j++) {
-        if (tri[j] === run[run.length - 1] + 1) run.push(tri[j]); else break;
-      }
-      if (run.length < 2) continue;
-      for (var take = 2; take <= run.length; take++) {
-        var seg2 = run.slice(0, take);
-        var body = seg2.reduce(function (a, v) { return a.concat(pick(v, 3)); }, []);
-        /* 纯飞机（不带翅膀）：上面那条顺子循环从 5 连起步，
-           而飞机只要 2 连三张 —— 所以以前手里有飞机也提示不出来。 */
-        res.push(body);
-        var w1 = rest(seg2, take);
-        if (w1 && w1.length === take) res.push(body.concat(w1));
-        var w2 = rest(seg2, take * 2);
-        if (w2 && w2.length === take * 2) {
-          var wc = counts(byId(hand, w2));
-          if (Object.keys(wc).every(function (k) { return wc[k] === 2; })) res.push(body.concat(w2));
-        }
-      }
+      var v1 = tri[i], v2 = v1 + 1;
+      if (tri.indexOf(v2) < 0 || cnt[v1] !== 3 || cnt[v2] !== 3) continue;
+      var seg2 = [v1, v2];
+      var body = pick(v1, 3).concat(pick(v2, 3));
+      if (body.length !== 6) continue;
+      res.push(body);                                        // 6 张：纯飞机
+      /* 8 张：任取 2 张非主体单牌（含恰好凑成一对的情况） */
+      var singleVals = vals.filter(function (v) { return seg2.indexOf(v) < 0 && cnt[v] >= 1; });
+      var cs1 = []; combos(singleVals, 2, 0, [], cs1);
+      cs1.forEach(function (pp) {
+        var w = [];
+        pp.forEach(function (v) { var p1 = pick(v, 1); if (p1) w = w.concat(p1); });
+        if (w.length === 2) res.push(body.concat(w));
+      });
+      /* 两张同点数凑一对：各带一张单牌里允许成对 */
+      singleVals.forEach(function (v) {
+        if (cnt[v] < 2) return;
+        var p2 = pick(v, 2);
+        if (p2 && p2.length === 2) res.push(body.concat(p2));
+      });
+      /* 10 张：两个不同点数的对子 */
+      var pairVals = vals.filter(function (v) { return seg2.indexOf(v) < 0 && cnt[v] >= 2; });
+      var cs2 = []; combos(pairVals, 2, 0, [], cs2);
+      cs2.forEach(function (pp) {
+        var w = [];
+        pp.forEach(function (v) { var p2 = pick(v, 2); if (p2) w = w.concat(p2); });
+        if (w.length === 4) res.push(body.concat(w));
+      });
     }
     return res.filter(function (m) { return m && m.length && parse(byId(hand, m)); });
   }
@@ -427,6 +452,12 @@
   /* ---------------- 叫地主 / 抢地主 ---------------- */
   function applyBid(g, seat, act) {
     if (g.phase !== 'bid') return { err: '当前不是叫地主阶段' };
+    /* v121 全量回归查出的真 bug：这里原来没有校验叫分回合，旧版/误点客户端
+       可以在别人回合抢叫，而服务端 case 'game:bid' 的注释却写着「会被这里挡下」。
+       applyPlay 早有 seat !== g.turn 防线，叫分补齐同一道；正常按 bidTurn
+       轮流操作的客户端与机器人（botAct 按 g.bidTurn 取座位）完全不受影响。 */
+    if (typeof g.bidTurn === 'number' && g.bidTurn !== seat)
+      return { err: '还没轮到你叫分' };
     var n = g.seats;
     /* v46 减牌竞叫（仅二人 37 张）：复用 phase='bid'，但完全是另一套定庄规则。
        「减 N 张」是竞叫的数字，不是真的从手牌里拿走牌；

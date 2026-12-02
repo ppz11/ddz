@@ -255,7 +255,10 @@ window.Net = (function () {
       var fr = new FileReader();
       fr.onload = function () {
         var b64 = String(fr.result).split(',')[1];
-        api('/api/upload', { name: file.name || ('file_' + Date.now()), mime: file.type || 'application/octet-stream', data: b64, kind: kind, dur: dur })
+        /* v113 F4：旧 base64 接口服务端现在也校验 token，带上当前登录态。
+           大文件分片接口本来就在 URL / finish 里带 token，这里补齐老路径。 */
+        api('/api/upload', { name: file.name || ('file_' + Date.now()), mime: file.type || 'application/octet-stream',
+          data: b64, kind: kind, dur: dur, token: token || '' })
           .then(res).catch(rej);
       };
       fr.onerror = rej;
@@ -279,7 +282,21 @@ window.Net = (function () {
   return {
     on: on, send: send, connect: connect, api: api, upload: upload, uploadBig: uploadBig, abs: abs,
     setServer: function (v) {
-      SERVER = String(v || '').trim().replace(/\/$/, '');
+      /* v121 第十八轮：诊断框手填的地址 / localStorage 里残留的旧值可能被截断、
+         写成乱码或存成半截 JSON。以前不校验就赋给 SERVER，API 与 WS 全指向
+         一个非法字符串 → 登录接口连不上 → 登录页与大厅同时 hidden，界面空白且
+         用户没法自恢复（真 Chromium 毒化实测）。只接受合法 http(s) 绝对地址；
+         非法值一律忽略，保留注入的 APP_SERVER 或同源回退。 */
+      var s = String(v || '').trim().replace(/\/$/, '');
+      if (s) {
+        var okUrl = false;
+        try {
+          var u = new URL(s);
+          okUrl = (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname;
+        } catch (e) { okUrl = false; }
+        if (!okUrl) return false;
+      }
+      SERVER = s;
       retry = 0; queue.length = 0; opened = false;
       clearTimeout(timer);
       if (nativeMode) {
@@ -289,6 +306,7 @@ window.Net = (function () {
         try { if (ws) ws.close(); } catch (e) { }
         ws = null;
       }
+      return true;
     },
     serverLabel: serverLabel,
     setToken: function (t) { token = t || token; },

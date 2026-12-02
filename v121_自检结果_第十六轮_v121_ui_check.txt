@@ -1,0 +1,64 @@
+=== A. 启动 / 登录 / 四 tab ===
+  OK 页面标题与版本
+  OK App / Net / Chat / Secret 初始化
+  OK 首屏无残留遮挡弹窗
+  OK tab home 切到 page-home
+  OK tab play 切到 page-play
+  OK tab chat 切到 page-chat
+  OK tab me 切到 page-me
+=== B. Q9 权限自检引导页（浏览器降级 + 模拟真机）===
+  OK 我的页有权限自检入口
+  OK 浏览器模式 tip 显示  -> 浏览器模式
+  OK 弹窗含 5 项权限标题
+  OK 弹窗含桌面角标说明
+  OK 浏览器模式显示降级说明
+  OK 浏览器模式不显示「去系统设置」
+  OK 浏览器模式 5 项均为「未接入原生」  -> 5
+  OK 弹窗可关闭
+  OK 真机模式显示实时状态（3 已开启 / 2 未开启）  -> 开=3 未=2
+  OK 真机模式出现「去系统设置开启」
+  OK 真机模式不显示降级说明
+  OK 点去设置调用原生 openSettings（未重复申请权限）
+  OK 点去设置后弹窗关闭
+=== C. 我的页其余控件 ===
+  OK 开关 sw-sound 可切换
+  OK 开关 sw-voice 可切换
+  OK 开关 sw-bgm 可切换
+  OK 开关 sw-newsound 可切换
+  OK 开关 sw-newvibe 可切换
+  OK 开关 sw-callvibe 可切换
+  OK 开关 sw-callring 可切换
+  OK 通知自检执行并刷新状态  -> 浏览器通知：denied -> 浏览器通知：denied
+=== D. Q7 修正：首次给位置权限后默认自动上报，开关不可见、无需再开 ===
+  OK 冷启动自动发出 loc:report（不用开任何开关）  -> ['{"t":"loc:report","lat":39.9087,"lng":116.3975,"acc":0}']
+  OK 同时回执 loc:perm fine=true  -> ['{"t":"loc:perm","fine":true,"why":""}']
+  OK 没有发 loc:toggle 去「开开关」
+  OK 页面里不存在可见的位置圆点按钮 #s-loc
+  OK 页面里不存在「我同意，开启」确认框
+  OK 源码里已无手动启闭函数 askLoc / doReport
+  OK 进入好友空间后标题栏仍无位置开关
+  OK 好友空间无「位置上报开关」字样
+=== E. 强制横屏 / V4 版式 / 底部 tab ===
+  OK 竖屏进打牌 → body.force-land 强制横过来
+  OK 显示「请把手机横过来」角标
+  OK 底部 4 个 tab 文字各自居中  -> 0.5;0.5;0.5;0.5
+  OK 底部 tab 顶部浅金虚线
+  OK 四个区域之间有竖虚线
+  OK V4 密度固化（无十档切换条）
+=== F. 跨分辨率 6 档（720p 及以上）===
+  OK 720p 16:9 无横向溢出  -> sw=1280 iw=1280
+  OK 720p 16:9 四 tab 完整
+  OK 720p 20:9 无横向溢出  -> sw=1560 iw=1560
+  OK 720p 20:9 四 tab 完整
+  OK 基准 2.8K 无横向溢出  -> sw=933 iw=933
+  OK 基准 2.8K 四 tab 完整
+  OK 2K 19.5:9 无横向溢出  -> sw=2400 iw=2400
+  OK 2K 19.5:9 四 tab 完整
+  OK 折叠 4:3 无横向溢出  -> sw=1600 iw=1600
+  OK 折叠 4:3 四 tab 完整
+  OK 桌面 2K 无横向溢出  -> sw=2560 iw=2560
+  OK 桌面 2K 四 tab 完整
+=== G. JS 异常 ===
+  OK 页面无 JS 异常 / 控制台错误  -> []
+
+=== UI 回归: 55 PASS / 0 FAIL ===

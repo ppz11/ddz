@@ -1,0 +1,192 @@
+=== ① Java 结构断言 ===
+  ✔ 全工程 requestPermissions 恰好 1 次
+  ✔ onRequestPermissionsResult 存在
+  ✔ 全屏门禁 showLocationGate 存在
+  ✔ addContentView 遮住大厅
+  ✔ onBackPressed 拦截门禁
+  ✔ onCreate 不再提前弹 enforceFineLocation
+  ✔ 网页级 geolocation 静默放行
+  ✔ onPermissionRequest 不再夹带位置
+  ✔ startRecord 不再重复申请麦克风
+  ✔ ensurePush 带位置门禁
+  ✔ MediaStore 保存存在
+  ✔ IS_PENDING 1→0 完整
+  ✔ MediaStore 失败会删半条记录
+  ✔ ensureExt / extOfMime 存在
+  ✔ 自动缓存仍只写 no_backup/ddz_media
+  ✔ 不再直接 FileOutputStream 写公共目录
+  ✔ hideCacheFromGallery 不碰外部目录（只看代码调用，注释里提到不算）
+  ✔ 公共写入仅 saveFileTo / saveViaMediaStore
+  ✔ Java 大括号词法平衡
+  ✔ 私有缓存本地服务仍绑 127.0.0.1
+  ✔ 通知/角标/撤销桥未丢
+  ✔ 版本 index.html = v121
+  ✔ index.html 无残留 v120
+=== ①b v121 定夺项专项 ===
+  ✔ Q5=B allowBackup 保持 true（未改）
+  ✔ Q7 修正：默认常开（前端初值 locOn=true）
+  ✔ Q7 修正：上报不再受开关门槛拦截
+  ✔ Q7 修正：冷启动 loc:state 回包即自动上报一次
+  ✔ Q7 修正：圆点按钮已不渲染（按钮不可见）
+  ✔ Q7 修正：手动启闭函数已删除
+  ✔ Q7 修正：无任何「我同意，开启」确认框
+  ✔ Q7 修正：管理员面板只读，点击不再切换
+  ✔ Q7 修正：服务端新账号默认 locOn=true
+  ✔ Q7 修正：服务端老数据 false 自愈为 true
+  ✔ Q7 修正：查看失败不再误导去「开开关」
+  ✔ Q8=A 临时授权行为未做特殊处理
+  ✔ Q9=B 原生 permState 桥
+  ✔ Q9=B 原生 openSettings 桥
+  ✔ Q9=B permState 含 5 项状态
+  ✔ Q9=B 我的页入口
+  ✔ Q9=B 弹窗含角标说明
+  ✔ Q9=B 只跳系统设置不再申请
+  ✔ Q10=A DownloadManager 兜底保留
+  ✔ workflow 含 3 条 v121 校验
+=== ①c V4 定稿清理（v121 收尾）===
+  ✔ index.html 无 skinbar DOM
+  ✔ index.html 无 data-skin 赋值逻辑
+  ✔ app.css 无 #skinbar 样式块
+  ✔ 失效的十档选型页已删除
+  ✔ 注入层仍恒设 data-layout=4
+  ✔ layout-variants.css 仅 V4 档位
+  ✔ JS app.js / secret.js 真跑 node --check
+  ✔ workflow 加 6 条新校验
+=== ② 未答项确实没动（Q5 等）===
+  ✔ allowBackup 仍为 true（Q5 未答，不擅改）
+  ✔ 未新增 WRITE_EXTERNAL_STORAGE
+  ✔ Q7 复核：无业务确认框、无手动开关
+  ✔ v121 明确改动的 12 个文件确实都改了
+  ✔ 其余 18 个核心文件与 v120 逐字节一致（真实比对）
+  ✔ 双份 engine.js 内容一致
+=== ②b 复核六条定夺 + 收藏修复（结构断言）===
+  ✔ Q1/Q2 两层保持：暗号进好友空间仍在
+  ✔ Q1/Q2 两层保持：标题 8 连击仍在
+  ✔ Q2 查看开关仍用 6688
+  ✔ Q3 6688 是可开可关的切换
+  ✔ Q3 每次 8 连击都要求输口令（能关）
+  ✔ Q3 关闭有清理函数
+  ✔ Q3 关闭不误关收藏面板
+  ✔ Q4 列表里的位置按钮已删
+  ✔ Q4 顶部独立位置按钮已删
+  ✔ Q4 顶部只留 ⋯
+  ✔ Q4 ⋯ 菜单位置项仅 owner 可见
+  ✔ Q6 好友空间口令框文案中性（无「位置」）
+  ✔ Q6 未激活时不弹位置提示（守卫）
+  ✔ Q6 查看入口均有 isOwner 守卫
+  ✔ 收藏①：面板唯一 id，切分类不叠加
+  ✔ 收藏②：删除/清空回包读 toast
+  ✔ 收藏③：分类用全量 counts，能切回
+  ✔ 收藏④：重新打开面板重置分类
+  ✔ 收藏⑤：事件绑到新建面板而非 document 首个 modal
+  ✔ Q5 两步结构未动
+=== ②c 再复查：边界/越权修复（结构断言）===
+  ✔ 收藏①：服务端 id/kind/ts 在客户端 item 展开之后（不可被覆盖）
+  ✔ 收藏②：fav:add 有 64KB 上限
+  ✔ 收藏③：fav:add kind 白名单
+  ✔ 收藏④：fav:del 只删第一条（历史重复 id 不连带）
+  ✔ 收藏⑤：dedupFavs 自愈老库重复 id
+  ✔ 收藏⑥：分类标签 kind 转义（防 XSS）
+  ✔ 收藏⑦：行内分类文字也转义
+  ✔ 收藏⑧：不再静默截断 120 条
+  ✔ 收藏⑨：有「加载更多」且有条数提示
+  ✔ 收藏⑩：重新打开面板重置分页
+  ✔ 位置⑪：loc:toggle 恒常开（协议层也不能关）
+  ✔ 位置⑫：不再因 on:false 推 loc:changed
+=== ②d 第五轮深查：协议层致命/越权修复（结构断言）===
+  ✔ 致命①：WS 畸形帧整段 try 包裹 + 拒绝 null/数组
+  ✔ 高②：主聊天 case chat 有 64KB 上限
+  ✔ 高③：secret:delmsgs ids 上限 1000
+  ✔ 高④：分片上传 partsOwnerOK 归属校验
+  ✔ 高⑤：分片首次建目录写 .owner
+  ✔ 中⑥：pushResult 有幂等标记 _settled
+  ✔ 中⑦：game:rematch 只在 over 后允许
+  ✔ 中⑧：收藏导出补登录态
+=== ②e 第六轮：6688 / zyt 两套口令拆分（结构断言）===
+  ✔ 管理①：ADMIN_KEY 默认 zyt 且可环境变量覆盖（第七轮抽到共享模块）
+  ✔ 管理②：STICKER_KEY 不再默认 6688
+  ✔ 管理③：收藏导出用 ADMIN_KEY
+  ✔ 管理④：新增 /api/export/locations 且双校验
+  ✔ 管理⑤：新增 export-locations.js
+  ✔ 管理⑥：表情 pack/del 都补登录态 + ADMIN_KEY
+  ✔ 管理⑦：前端 6688 仍在（查看开关，用户要求保留）
+  ✔ 管理⑧：收藏导出 README 不再写 6688
+  ✔ 管理⑨：导出脚本含 locHist 全量 + 北京时间 CSV
+  ✔ 管理⑩：owner:presence 与 6688 解绑（上下线归系统消息）
+=== ②f 第十五轮：系统消息显示所有用户上下线（结构断言）===
+  ✔ 系统①：全局事件表 db.sysEvents + 全服广播 sys:event
+  ✔ 系统②：chatBetween(SYS_UID) 合并全局事件并映射成系统消息
+  ✔ 系统③：清空通知一并隐藏全局事件（删除不复活）
+  ✔ 系统④：6688 面板不再有登录/离线记录
+  ✔ 系统⑤：前端接收 sys:event 且不额外弹通知栏
+  ✔ 系统⑥：app.js 注释写明 6688 与上下线无关
+=== ②f 第七轮：软件内导出按钮 + 服务器旁路封堵（结构断言）===
+  ✔ 导出①：共享口令模块 admin-key.js 存在
+  ✔ 导出②：口令模块支持明文 + sha256 环境变量
+  ✔ 导出③：三处 requireKey 都接上（脚本不传密码跑不了）
+  ✔ 导出④：三个脚本 CLI 都从 argv 取密码
+  ✔ 导出⑤：新增加密票据 prepare 接口
+  ✔ 导出⑥：/api/export/all 兑票后立即销毁
+  ✔ 导出⑦：合并包 export-all.js 同时含收藏与位置
+  ✔ 导出⑧：前端按钮只在 6688 面板里、有 isOwner 守卫
+  ✔ 导出⑨：密码框 type=password 且不预填
+  ✔ 导出⑩：前端所有 js 不含管理员密码明文
+=== ②f+ 第九轮：真用户路径发现的 UI 遮挡修复（结构断言）===
+  ✔ UI① 表情面板打开给 thread 加 emo-open
+  ✔ UI② closePanel 同步移除 emo-open
+  ✔ UI③ 全局点空白关闭也移除 emo-open（不残留）
+  ✔ UI④ 好友空间输入栏有 id=s-composer
+  ✔ UI⑤ 好友空间表情面板同样加/移 emo-open
+  ✔ UI⑥ 输入栏浮到面板之上（z76）
+  ✔ UI⑦ modal 提到 82（遮罩仍盖得住输入栏）
+  ✔ UI⑧ 快捷语面板改从顶栏下方定位 + z78 + 限高滚动
+  ✔ UI⑨ 快捷语项不被 flex 压扁
+=== ②g 第八轮：并发 / 串号 / 隐藏表封顶（结构断言）===
+  ✔ 并发①：WS auth 改绑身份时清掉旧 uid 的 online 映射
+  ✔ 并发②：/api/reroll 本来就有 online.delete(old.uid)（对照）
+  ✔ 并发③：sHideMsgs 写入时总量封顶 20000
+  ✔ 并发④：sHideOf 读时自愈存量脏库
+  ✔ 并发⑤：loc:report 有完整坐标校验（脏数据拒收）
+  ✔ 并发⑥：静态文件服务有 PUBLIC/SHARED 前缀校验
+  ✔ 并发⑦：WS 帧有 maxPayload 上限
+=== ③ 权限状态机（8 场景）===
+  ✔ S1 全允许 → 无门禁、进大厅、保活启动
+  ✔ S2 位置禁止 → 全屏门禁、保活不启动
+  ✔ S2 返回键不可取消
+  ✔ S3 只给模糊位置 → 同样门禁
+  ✔ S4 设置里开启后回来 → 撤门禁、进大厅、启动保活
+  ✔ S5 后来在设置关掉 → 重新遮住
+  ✔ S6 其他权限拒绝 → 只 toast 不拦
+  ✔ S7 结果未回来时不提前弹门禁
+  ✔ S8 重复 ensurePerms 不重复弹框
+=== ④ ensureExt 后缀纠正单测（Python 复刻 Java 逻辑）===
+  ✔ 后缀 ''             video/mp4        → ddz_u1.mp4
+  ✔ 后缀 '语音消息'         audio/mp4        → 语音消息.m4a
+  ✔ 后缀 'clip'         video/mp4        → clip.mp4
+  ✔ 后缀 'photo.bin'    image/jpeg       → photo.jpg
+  ✔ 后缀 'a.jpeg'       image/jpeg       → a.jpeg
+  ✔ 后缀 'movie.mov'    video/mp4        → movie.mov
+  ✔ 后缀 'IMG_20261201' image/png        → IMG_20261201.png
+  ✔ 后缀 '2026/11:30*?' image/png        → 2026_11_30__.png
+  ✔ 后缀 'voice.dat'    audio/mpeg       → voice.m4a
+  ✔ 后缀 '合同'           application/pdf  → 合同.pdf
+  ✔ 「保存的文件没有后缀名」问题已消除（无后缀必带扩展名）
+  ✔ 错后缀 .bin 被纠正为真实类型
+=== ⑤ workflow 校验模拟（复制 Java 当产物跑真实 grep）===
+  ✔ workflow: setOrientation
+  ✔ workflow: startRecord
+  ✔ workflow: onPermissionRequest
+  ✔ workflow: RECORD_AUDIO
+  ✔ workflow: CAMERA
+  ✔ workflow: DDZPushService
+  ✔ workflow: setBadge
+  ✔ workflow: cacheFetch
+  ✔ workflow: public String saveCached
+  ✔ workflow: onRequestPermissionsResult
+  ✔ workflow: showLocationGate
+  ✔ workflow: MediaStore.Downloads
+  ✔ workflow: ensureExt
+  ✔ workflow: addContentView(root
+  ✔ workflow: 权限申请次数 = 1
+
+=== 合计 175/175 ===

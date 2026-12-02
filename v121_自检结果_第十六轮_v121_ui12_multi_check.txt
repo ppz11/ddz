@@ -1,0 +1,58 @@
+=== 1. 两个真账号冷启动登录 ===
+  OK ★ A 真拿到 UID  -> 68261536
+  OK ★ B 真拿到 UID  -> 98010321
+  OK ★ A/B 是两个不同账号  -> 68261536 / 98010321
+
+=== 2. A 真加 B 为好友 → B 真收到 ===
+  OK A 好友弹窗真弹出
+  OK ★ A 侧好友列表真出现 B UID  -> 佛系的流星
+98010321
+在线
+删除
+  OK ★ 好友单向口径正确（A 加 B 后 B 好友名单不含 A）  -> 还没有好友
+
+=== 3. A 真发私信 → B 真收到气泡 ===
+  OK A 真打开与 B 的会话
+  OK ★ A 真发出私信帧  -> ['{"t":"chat","to":"98010321","msg":{"kind":"text","text":"双端互通_d62e4f"}}']
+  OK ★ A 侧气泡真出现  -> 双端互通_d62e4f
+14:28未读
+  OK ★ B 真收到 A 的消息（气泡里看得到）  -> 柚子的汤圆
+双端互通_d62e4f
+14:28
+  OK ★ B 侧 contacts 帧真出现 A（来信自动建会话）  -> ['typing', 'chat', 'contacts', 'contacts', 'secret:rooms', 'chat:history', 'chat:history', 'pong']
+  OK ★ B 侧真收到服务端 chat 推送帧  -> ['typing', 'chat', 'contacts', 'contacts', 'secret:rooms', 'chat:history', 'chat:history', 'pong']
+
+=== 4. A 真建房 → B 真输房间号加入 → 同一房间 ===
+  OK ★ A 真建房成功  -> 311136
+  OK ★ 等待就位房间号真显示  -> 311136
+  OK ★ B 房间号输入框真输入
+  OK ★ B 真发出 room:join  -> ['{"t":"room:join","gid":"311136"}', '{"t":"room:active"}', '{"t":"room:resume"}']
+  OK ★ A 侧房间视图真出现两个真人（B 真进房）  -> [{'uid': '68261536', 'nick': '柚子的汤圆', 'bot': False}, {'uid': '98010321', 'nick': '佛系的流星', 'bot': False}, {'uid': None, 'nick': None, 'bot': None}]
+  OK ★ B 侧也真拿到同一房间号  -> 311136
+  OK ★ A 真发出 room:chat
+  OK ★ B 真看到 A 在房间里发的文字  -> 柚子的汤圆：同桌_c020c
+
+=== 5. 异常文本 · XSS · 快速连点 ===
+  OK 异常文本「超长 5000 字」真发出且不截断  -> 长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长 14:28未读
+  OK 异常文本「emoji 串」真发出且不截断  -> 👨‍👩‍👧‍👦😀🎉🀄️👨‍👩‍👧‍👦😀🎉🀄️👨‍👩‍👧‍👦😀🎉🀄️👨‍👩‍👧‍👦😀🎉🀄️👨‍👩‍👧‍👦😀🎉🀄️👨‍👩‍👧‍👦 14:28未读
+  OK 异常文本「HTML/script」真发出且不截断  ->  <script>window.__XSS__=1</script><img src=x onerror=alert(1)> 14:28未读
+  OK 异常文本「换行与制表」真发出且不截断  -> 1</script><img src=x onerror=alert(1)> 14:28未读 第一行 第二行 第三行 第四行 14:28未读
+  OK 异常文本「零宽+SQL」真发出且不截断  -> alert(1)> 14:28未读 第一行 第二行 第三行 第四行 14:28未读 a​‌' OR 1=1 -- <>&"' 14:28未读
+  OK ★ HTML/script 未被执行（无 XSS）  -> alerts=[]
+  OK ★ 页面无注入的 script/img 节点
+  OK ★ 快速连点 10 次后页面仍活着（无卡死）
+  OK ★ 连点没把服务打挂  -> 200
+  OK ★ 连点期间无 JS 异常  -> []
+
+=== 6. 畸形帧 · 并发重复帧 · 服务存活 ===
+  OK ★ 10 条原始畸形帧后连接仍存活（收 pong / 服务端帧 / 未断开）  -> pong=True frames=['authed', 'bot:level', 'lobby', 'contacts', 'route:list', 'contacts'] connected=True health=200
+  OK ★ 7 条畸形业务帧后服务仍存活  -> 200
+  OK ★ 畸形帧没污染当前房间状态
+  OK ★ 并发重复查询帧服务仍存活  -> 200
+  OK ★ 并发后仍能正常收发（再发一条真消息）
+  OK ★ 并发后消息真落地
+  OK ★ A 端全程 0 个 JS 异常  -> []
+  OK ★ B 端全程 0 个 JS 异常  -> []
+  OK ★ /api/health 最终 200  -> 200
+
+=== v121 第十二轮B 双端互通+异常并发: 39 PASS / 0 FAIL ===

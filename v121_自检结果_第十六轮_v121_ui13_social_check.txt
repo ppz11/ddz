@@ -1,0 +1,68 @@
+=== 1. 两个真账号登录 ===
+  OK ★ A/B 两个不同真账号  -> 48320127 / 45454275
+
+=== 2. 添加好友：精确 UID / 模糊拒绝 / 重复 / 删除 / 重新加 ===
+  OK ★ 好友弹窗真弹出
+  OK ★ 输完整 UID 真加上好友（列表出现 B）  -> 神秘的沙漠
+45454275
+在线
+删除
+  OK ★ 真发出 friend:add 帧
+  OK ★ 重复加好友被明确拒绝（不会生成两条）  -> ['已经是好友了']
+  OK ★ 模糊/短串不枚举全服（精确匹配定稿口径）  -> ['没找到这个玩家']
+  OK ★ 删除好友真生效（列表不再有 B）  -> 还没有好友
+  OK ★ 重新加回成功（重开好友弹窗真看到 B）  -> 神秘的沙漠
+45454275
+在线
+删除
+
+=== 3. 主聊天：真发文字·图片·视频·文件·语音 → B 真收到 ===
+  OK ★ A 真打开与 B 的会话（composer 完整）  -> []
+  OK ★ 文字真发出 chat 帧  -> ['{"t":"typing","to":"45454275"}', '{"t":"chat","to":"45454275","msg":{"kind":"text","text":"主聊天文字_5da13"}}']
+  OK ★ B 真收到文字推送  -> ['typing', 'chat']
+  OK ★ image 真上传并发出 chat 帧  -> ['/api/file/u7de39a3e98510c400635ea50']
+  OK ★ B 真收到 image 推送  -> ['chat', 'pong']
+  OK ★ video 真上传并发出 chat 帧  -> ['/api/file/ucc66e750579a54eebcf1a802']
+  OK ★ B 真收到 video 推送  -> ['chat']
+  OK ★ file 真上传并发出 chat 帧  -> ['/api/file/ua224b6b9b52b91b0085adad4']
+  OK ★ B 真收到 file 推送  -> ['chat']
+  OK ★ 语音真上传并发出 chat 帧  -> ['{"t":"chat","to":"45454275","msg":{"kind":"voice","url":"/api/file/uab929f6c9561fafe6386a201","name":"语音.wav","dur":1,"size":16}}']
+  OK ★ B 真收到语音推送
+  OK ★ B 气泡真渲染文字  -> one" data-cache="/api/file/uab929f6c9561fafe6386a201">已缓存</div><div class="time">14:30</div></div></div></div>
+  OK ★ B 气泡真渲染图片 <img>  -> img节点=1
+  OK ★ B 气泡真渲染视频 / 文件 / 语音入口  -> mp4=True txt=True
+  OK ★ 点图片真打开查看器（含保存/关闭）  -> {'disp': 'flex', 'save': True, 'close': True}
+  OK ★ 查看器关闭后无残留
+
+=== 4. 软键盘占屏 390×420：输入框 / 发送按钮真可见可点 ===
+  OK ★ 键盘占屏时 5 个 composer 控件都在屏内可命中  -> {'c-input': 209, 'c-send': 43, 'c-plus': 38, 'c-emoji': 39, 'c-voice': 39}
+  OK ★ 键盘态真能发出消息（没被遮挡卡死）  -> ['{"t":"typing","to":"45454275"}', '{"t":"chat","to":"45454275","msg":{"kind":"text","text":"键盘态_d688"}}']
+
+=== 5. 好友空间：暗号 → 会话 → 收发 → 长按收藏 ===
+  OK ★ A 真进入好友空间（已解锁）
+  OK ★ A 在好友空间真把 B 加为隐私好友  -> 神秘的沙漠
+45454275
+在线
+删除
+  OK ★ B 真进入好友空间（已解锁）
+  OK ★ B 也把 A 加为隐私好友（消息才能双边到达）  -> 迷茫的布丁
+48320127
+在线
+删除
+  OK ★ 好友空间会话列表真出现与 B 的会话（非测试助手）  -> target=sk_p5c94b17a9e_pca8d59c380 items=['sk_p5c94b17a9e_pca8d59c380', 'sk_p_echo_bot_pca8d59c380'] rooms帧=['secret:ok', 'secret:rooms', 'secret:ok']
+  OK ★ 真点开会话（s-input / s-send 都在）  -> rid=sk_p5c94b17a9e_pca8d59c380
+  OK ★ 好友空间真点发送（真发 secret:send）  -> ['{"t":"secret:send","rid":"sk_p5c94b17a9e_pca8d59c380","msg":{"kind":"text","text":"好友空间_45a4d"}}']
+  OK ★ B 真收到好友空间消息（secret:msg 或镜像 chat）  -> ['secret:msg', 'secret:rooms']
+  OK ★ 长按消息真弹出操作菜单（含收藏）  -> ['⭐ 收藏这条', '🗑 删除这条消息', '☑️ 多选删除', '🧹 清空该会话', '取消']
+  OK ★ 点「收藏这条」真发出 fav:add  -> ['{"t":"fav:add","kind":"text","item":{"text":"主聊天文字_5da13","sticker":null,"file":null,"loc":null,"fromName":"迷茫的布丁","fromPid":"pca8d59c380","ts0":179
+
+=== 6. 收藏面板：分类筛选 · 删除 · 清空 · 超大内容拒绝 ===
+  OK ★ 真打开收藏面板且能看到收藏内容  -> {'hasFav': True, 'tabs': 2, 'txt': '⭐ 我的收藏\n全部 2文字 2\n文字\n12/2 14:31\n收藏分类测试_121\n删除\n文字\n12/2 14:31\n主聊天文字_5da13\n删除\n清空当前分类\n关闭'}
+  OK ★ 切「文字」分类真重绘（不叠出第二个弹窗）  -> 1
+  OK ★ 超大收藏内容被拒绝（不拖垮 db.json）  -> ['收藏内容过大']
+  OK ★ 清空收藏真发出 fav:clear
+  OK ★ A 端全程 0 个 JS 异常  -> []
+  OK ★ B 端全程 0 个 JS 异常  -> []
+  OK ★ 服务最终存活 /api/health=200  -> 200
+
+=== v121 第十三轮B 社交全链路: 43 PASS / 0 FAIL ===

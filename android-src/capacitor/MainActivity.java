@@ -71,37 +71,134 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean ttsOk = false;
     private String ttsErr = "";
 
-    /* 运行时强制精确位置：对话框不可取消，只有「去开启」和「退出应用」。
-       这已经是在安卓权限模型下能做到的最强限制 —— 系统不允许安装时强制授权。 */
-    private boolean locationGateShowing = false;
-    private void enforceFineLocation() {
+    /* ============ v120：位置门禁 ============
+       要求：首装只弹一次系统权限框；不给精确位置 → 停在不可取消引导页，
+       「去开启 / 退出应用」，并且连大厅都遮住；其他权限拒绝只提醒不拦。
+       系统把一次 requestPermissions 拆成 1/3 相机、2/3 位置、3/3 麦克风
+       是 Android 自己的分组行为，不算「要两次」；真正多出来的是旧版
+       onCreate 提前弹的自定义框 + onCreate/onStart 各调一次申请。 */
+    private boolean permsResultReceived = false;
+    private boolean locationEverGranted = false;
+    private android.view.View locationGateView = null;
+
+    private boolean fineGranted() {
         try {
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-                    == PackageManager.PERMISSION_GRANTED) return;
-            if (locationGateShowing) return;
-            locationGateShowing = true;
-            new AlertDialog.Builder(this)
-                .setTitle("需要精确位置权限")
-                .setMessage("本应用必须获取「精确位置」才能使用。\n\n"
+            return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    /** 全屏不透明门禁：addContentView 盖在 WebView / 大厅之上，返回键也拦住。 */
+    private void showLocationGate() {
+        if (locationGateView != null) return;
+        try {
+            android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+            root.setBackgroundColor(0xFF062018);
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setGravity(android.view.Gravity.CENTER);
+            box.setPadding(56, 0, 56, 0);
+            box.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+
+            android.widget.TextView t = new android.widget.TextView(this);
+            t.setText("需要精确位置权限");
+            t.setTextColor(0xFFFFD97A);
+            t.setTextSize(22);
+            t.setGravity(android.view.Gravity.CENTER);
+            box.addView(t);
+
+            android.widget.TextView d = new android.widget.TextView(this);
+            d.setText("本应用必须获取「精确位置」才能使用。\n\n"
                     + "请在系统设置里把位置权限设为「仅在使用中允许」并打开「使用精确位置」。\n\n"
-                    + "关闭该权限后，应用将无法继续运行。")
-                .setCancelable(false)
-                .setPositiveButton("去开启", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        locationGateShowing = false;
-                        try {
-                            Intent it = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:" + getPackageName()));
-                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            startActivity(it);
-                        } catch (Exception ignored) { }
-                    }
-                })
-                .setNegativeButton("退出应用", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { finish(); }
-                })
-                .show();
-        } catch (Exception ignored) { }
+                    + "关闭该权限后，应用将无法继续运行。");
+            d.setTextColor(0xFFDDE8E2);
+            d.setTextSize(15);
+            d.setPadding(0, 36, 0, 52);
+            d.setGravity(android.view.Gravity.CENTER);
+            box.addView(d);
+
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER);
+            android.widget.Button quit = new android.widget.Button(this);
+            quit.setText("退出应用"); quit.setAllCaps(false);
+            quit.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override public void onClick(android.view.View v) { finish(); }
+            });
+            android.widget.Button go = new android.widget.Button(this);
+            go.setText("去开启"); go.setAllCaps(false);
+            go.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override public void onClick(android.view.View v) {
+                    try {
+                        Intent it = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()));
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(it);
+                    } catch (Exception ignored) { }
+                }
+            });
+            row.addView(quit); row.addView(go);
+            box.addView(row);
+            root.addView(box);
+            addContentView(root, new android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+            root.bringToFront();
+            locationGateView = root;
+        } catch (Throwable ignored) { }
+    }
+
+    private void hideLocationGate() {
+        if (locationGateView == null) return;
+        try {
+            android.view.ViewParent p = locationGateView.getParent();
+            if (p instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) p).removeView(locationGateView);
+        } catch (Throwable ignored) { }
+        locationGateView = null;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (locationGateView != null) return;   /* 不可取消 */
+        super.onBackPressed();
+    }
+
+    /** 唯一一次系统权限申请的结果回调：精确位置没给 → 门禁；其余只 toast。 */
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_PERM) return;
+        permsResultReceived = true;
+        boolean fine = fineGranted();
+        if (fine) {
+            locationEverGranted = true;
+            hideLocationGate();
+            ensurePush();
+        } else {
+            showLocationGate();
+        }
+        try {
+            java.util.ArrayList<String> miss = new java.util.ArrayList<String>();
+            for (int i = 0; i < permissions.length; i++) {
+                String pm = permissions[i];
+                if (Manifest.permission.ACCESS_FINE_LOCATION.equals(pm)
+                        || Manifest.permission.ACCESS_COARSE_LOCATION.equals(pm)) continue;
+                boolean denied = i >= grantResults.length
+                        || grantResults[i] != PackageManager.PERMISSION_GRANTED;
+                if (!denied) continue;
+                if (Manifest.permission.CAMERA.equals(pm)) miss.add("相机");
+                else if (Manifest.permission.RECORD_AUDIO.equals(pm)) miss.add("麦克风");
+                else if ("android.permission.POST_NOTIFICATIONS".equals(pm)) miss.add("通知");
+            }
+            if (!miss.isEmpty() && fine)
+                android.widget.Toast.makeText(this,
+                        "未授予" + android.text.TextUtils.join("、", miss)
+                                + "权限，相关功能可能不可用（不影响继续使用）",
+                        android.widget.Toast.LENGTH_LONG).show();
+        } catch (Throwable ignored) { }
     }
 
     private void initTts() {
@@ -192,10 +289,11 @@ public class MainActivity extends BridgeActivity {
            CSS 视口自然缩小，flex 列的输入条就贴在键盘上沿。 */
         try { getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); } catch (Exception ignored) { }
         sInstance = this;
-        /* v37：强制「精确位置」权限。安卓无法在安装时强制授权，
-           但可以在运行时要求：没授予就弹不可取消的引导页，不授权就用不了；
-           后来在系统设置里关掉权限，再切回来同样会被拦住。 */
-        enforceFineLocation();
+        /* v120：不再在这里提前弹「需要精确位置」框。
+           真机截图证实：onCreate 先弹自定义框，系统权限框随后压在它上面
+           （1/3 相机、3/3 麦克风底下都露着半截白框），用户感觉位置被要了两次。
+           现在统一走 onStart 的一次 requestPermissions，只有结果回调里
+           「没给精确位置」才弹全屏不可取消门禁。 */
         // 默认竖屏；进入牌桌时由 JS 调 DDZNative.setOrientation('landscape') 切横屏
         try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT); } catch (Exception ignored) { }
 
@@ -221,18 +319,22 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 public void onPermissionRequest(final PermissionRequest request) {
                     runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
+                        @Override public void run() {
                             try {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                    requestPermissions(new String[]{
-                                            Manifest.permission.RECORD_AUDIO,
-                                            Manifest.permission.CAMERA,
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                    }, REQ_PERM);
+                                /* v120：首装那一次已统一申请。这里只放行「已授予」的
+                                   相机 / 麦克风，绝不夹带位置、绝不再次弹系统框。 */
+                                java.util.ArrayList<String> ok = new java.util.ArrayList<String>();
+                                for (String r : request.getResources()) {
+                                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                                        if (checkSelfPermission(Manifest.permission.CAMERA)
+                                                == PackageManager.PERMISSION_GRANTED) ok.add(r);
+                                    } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) {
+                                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                                                == PackageManager.PERMISSION_GRANTED) ok.add(r);
+                                    }
                                 }
-                                request.grant(request.getResources());
+                                if (ok.isEmpty()) request.deny();
+                                else request.grant(ok.toArray(new String[0]));
                             } catch (Exception e) {
                                 try { request.deny(); } catch (Exception ignored) { }
                             }
@@ -248,8 +350,11 @@ public class MainActivity extends BridgeActivity {
 
                 @Override
                 public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                    if (orig != null) orig.onGeolocationPermissionsShowPrompt(origin, callback);
-                    else callback.invoke(origin, true, false);
+                    /* v120：不再转发给 Capacitor 弹「允许此网站获取位置」——那会变成
+                       真机上第二张位置相关界面。原生精确位置权限 + 全屏门禁已经保证
+                       未授权时根本进不到页面，这里静默放行即可。 */
+                    try { callback.invoke(origin, true, false); }
+                    catch (Throwable ignored) { }
                 }
 
                 @Override
@@ -264,15 +369,8 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
-        /* 首次进入即一次性申请所需权限（含定位），避免后面用到才弹窗 */
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            requestPermissions(new String[]{
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-            }, REQ_PERM);
-        }
+        /* v120：不再在 onCreate 申请权限。
+           唯一一次申请放在 onStart → ensurePerms()，避免 onCreate/onStart 双调用。 */
     }
 
     /**
@@ -363,7 +461,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         sForeground = true;
-        enforceFineLocation();
+        /* v120：系统权限框还开着（结果没回来）时不提前弹门禁；
+           结果回来后：给了精确位置就撤门禁，曾授权过又被关掉就重新遮住。 */
+        if (fineGranted()) {
+            locationEverGranted = true;
+            hideLocationGate();
+            ensurePush();
+        } else if (locationEverGranted || permsResultReceived) {
+            showLocationGate();
+        }
         /* 回到前台无条件再收一次：只要私密界面还开着就立刻干掉，
            不依赖「上次是否成功退出」的标记 —— 锁屏时 WebView 可能已被冻结，标记设不上。 */
         collapseSecretNow();
@@ -401,18 +507,21 @@ public class MainActivity extends BridgeActivity {
         sForeground = true;
         try { BadgeUtil.setBadge(this, 0); } catch (Throwable ignored) { }
         try { DDZPushService.clearBadge(); } catch (Throwable ignored) { }
-        // 首次打开：一次性申请定位 / 录音 / 相机 / 通知权限
+        // 首次打开：唯一一次申请定位 / 录音 / 相机 / 通知权限
         ensurePerms();
-        // 启动后台保活服务（前台服务，保证退到后台时 WebSocket 不被掐断）
-        ensurePush();
+        boolean hadFine = fineGranted();
+        if (hadFine) locationEverGranted = true;
+        // 位置未授予时连保活服务都不启动（「不给位置就不能使用软件」）
+        if (hadFine) ensurePush();
     }
 
     /* 首次进入后启动保活服务；App 被杀由系统回收，这是 Android 机制 */
     private boolean pushStarted = false;
 
-    /* 首次打开 App 时一次性把需要的权限全要齐。
-       注意：定位权限不会由 WebView 主动发起（它不在 onPermissionRequest 的
-       resources 里），必须原生侧主动申请，否则用户永远看不到定位授权弹窗。 */
+    /* v120：全工程唯一一次 requestPermissions。系统可能把这一组拆成
+       1/3 相机、2/3 位置、3/3 麦克风三页，那是 Android 的分组 UI，
+       不是我们连着要了三次。定位必须原生主动申请（WebView 的
+       onPermissionRequest 里没有位置资源）。 */
     private boolean permsAsked = false;
     private void ensurePerms() {
         try {
@@ -442,6 +551,8 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void ensurePush() {
+        /* v120：位置未授予时连后台保活都不启动，任何桥接旁路也进不来。 */
+        if (!fineGranted()) return;
         try {
             if (pushStarted) return;
             pushStarted = true;
@@ -600,6 +711,54 @@ public class MainActivity extends BridgeActivity {
             try { return DDZPushService.state(); } catch (Throwable e) { return "stopped"; }
         }
 
+        /* v121 Q9=B：「我的 → 权限自检」用。只读查询，不申请、不弹框，
+           与「其他权限拒绝只提醒不拦」的口径一致。 */
+        @JavascriptInterface
+        public String permState() {
+            try {
+                StringBuilder sb = new StringBuilder("{");
+                sb.append("\"native\":true");
+                sb.append(",\"fine\":").append(fineGranted());
+                sb.append(",\"coarse\":").append(
+                        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                == PackageManager.PERMISSION_GRANTED);
+                sb.append(",\"camera\":").append(
+                        checkSelfPermission(Manifest.permission.CAMERA)
+                                == PackageManager.PERMISSION_GRANTED);
+                sb.append(",\"mic\":").append(
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                                == PackageManager.PERMISSION_GRANTED);
+                boolean notif = true;
+                if (Build.VERSION.SDK_INT >= 24) {
+                    try {
+                        android.app.NotificationManager nm =
+                                (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                        if (nm != null) notif = nm.areNotificationsEnabled();
+                    } catch (Throwable ignored) { }
+                }
+                if (Build.VERSION.SDK_INT >= 33) {
+                    notif = notif && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                            == PackageManager.PERMISSION_GRANTED;
+                }
+                sb.append(",\"notif\":").append(notif);
+                sb.append(",\"push\":").append(pushStarted && fineGranted());
+                sb.append(",\"sdk\":").append(Build.VERSION.SDK_INT);
+                sb.append("}");
+                return sb.toString();
+            } catch (Throwable e) { return "{}"; }
+        }
+
+        /** 去本应用系统设置页（权限 / 通知 / 桌面角标都在这里）。 */
+        @JavascriptInterface
+        public void openSettings() {
+            try {
+                Intent it = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName()));
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(it);
+            } catch (Throwable ignored) { }
+        }
+
         /** 发一条系统通知；badge 同时用于部分 launcher 的角标数字 */
         @JavascriptInterface
         public void notifyMsg(final String title, final String body, final int id, final int badge) {
@@ -693,7 +852,12 @@ public class MainActivity extends BridgeActivity {
                 if (dm == null) return "error:系统不支持下载";
                 android.app.DownloadManager.Request rq =
                         new android.app.DownloadManager.Request(android.net.Uri.parse(url));
-                String fn = (name == null || name.trim().length() == 0) ? "ddz_file" : name.trim();
+                /* v120：URL 下载拿不到字节，按原始名 / URL 路径猜 MIME 再强制补后缀。
+                   旧版 fn 没后缀时 mimeOf 返回 octet-stream，DownloadManager 存出来
+                   就是「未知文件」——这正是保存后在文件管理里找不到的一个真因。 */
+                String guess = mimeOf(name == null ? "" : name);
+                if ("application/octet-stream".equals(guess)) guess = mimeOf(url);
+                String fn = ensureExt(name == null ? "" : name.trim(), guess, "ddz_file");
                 fn = fn.replaceAll("[\\\\/:*?\"<>|]", "_");
                 rq.setTitle(fn);
                 rq.setDescription("PP斗地主");
@@ -716,45 +880,105 @@ public class MainActivity extends BridgeActivity {
            文件管理的「视频 / 图片」分类里看不到。这里直接复制已缓存的字节，
            按魔数补扩展名与 MIME，并显式 MediaScanner 扫描，保存完立刻可见。
            本方法是唯一写公共目录的入口之一（与 saveFile 一样只允许手动保存）。 */
+        /* v120 Q6：保存改走 MediaStore，不申请存储权限、Android 10+ 通用，
+           写入完成即入库被「文件管理 / 相册 / 系统管家」扫描到。
+           同时修掉「保存的文件没后缀 / 后缀是错的，系统认不出类型」这个老问题：
+           一律以私有缓存里真实字节嗅探出的 MIME 为准强制纠正扩展名。 */
         @JavascriptInterface
         public String saveCached(final String id, final String name) {
             java.io.File src = cacheFile(id);
             if (src == null || !src.isFile() || src.length() <= 0) return "error:未缓存";
             try {
                 String mime = PrivateCacheServer.sniffMimeOf(src);
-                if (mime == null) mime = "application/octet-stream";
-                String ext = ".bin";
-                if (mime.equals("video/mp4")) ext = ".mp4";
-                else if (mime.equals("image/gif")) ext = ".gif";
-                else if (mime.equals("image/png")) ext = ".png";
-                else if (mime.equals("image/jpeg")) ext = ".jpg";
-                else if (mime.equals("image/webp")) ext = ".webp";
-                else if (mime.equals("audio/mp4") || mime.equals("audio/mpeg")) ext = ".m4a";
-                String fn = (name == null || name.trim().length() == 0) ? ("ddz_" + id) : name.trim();
-                fn = fn.replaceAll("[\\/:*?\"<>|]", "_");
-                boolean hasExt = fn.matches("(?i).*\\.[a-z0-9]{2,5}$");
-                if (!hasExt) fn = fn + ext;
-                java.io.File dir = android.os.Environment.getExternalStoragePublicDirectory(
-                        android.os.Environment.DIRECTORY_DOWNLOADS);
-                if (dir != null && !dir.exists()) dir.mkdirs();
-                java.io.File dst = new java.io.File(dir, fn);
-                int k = 1;
-                while (dst.exists()) {
-                    String base = hasExt ? fn.substring(0, fn.lastIndexOf('.')) : fn;
-                    String ex = hasExt ? fn.substring(fn.lastIndexOf('.')) : ext;
-                    dst = new java.io.File(dir, base + "(" + (k++) + ")" + ex);
+                if (mime == null || mime.length() == 0) mime = "application/octet-stream";
+                String fn = ensureExt(name, mime, "ddz_" + id);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    return saveViaMediaStore(src, fn, mime);
                 }
-                java.io.FileInputStream fi = new java.io.FileInputStream(src);
-                java.io.FileOutputStream fo = new java.io.FileOutputStream(dst);
-                byte[] buf = new byte[64 * 1024]; int r;
-                while ((r = fi.read(buf)) > 0) fo.write(buf, 0, r);
-                fo.flush(); fo.close(); fi.close();
-                try {
-                    android.media.MediaScannerConnection.scanFile(getApplicationContext(),
-                        new String[]{dst.getAbsolutePath()}, new String[]{mime}, null);
-                } catch (Exception ignored) { }
-                return "ok:" + dst.getAbsolutePath();
+                /* Android 9 及以下：借私有缓存的本地 HTTP 服务交给 DownloadManager，
+                   同样不需要 WRITE_EXTERNAL_STORAGE，也不会再弹一次权限框。 */
+                return saveFileTo(cacheUrl(id) + "?dl=1", fn,
+                        android.os.Environment.DIRECTORY_DOWNLOADS);
             } catch (Exception e) {
+                return "error:" + (e.getMessage() == null ? "保存失败" : e.getMessage());
+            }
+        }
+
+        /** 按真实 MIME 返回应有后缀；octet-stream 时兜底 .bin（至少有明确类型）。 */
+        private String extOfMime(String mime) {
+            if ("video/mp4".equals(mime)) return ".mp4";
+            if ("video/webm".equals(mime)) return ".webm";
+            if ("video/3gpp".equals(mime)) return ".3gp";
+            if ("video/x-matroska".equals(mime)) return ".mkv";
+            if ("image/png".equals(mime)) return ".png";
+            if ("image/jpeg".equals(mime)) return ".jpg";
+            if ("image/gif".equals(mime)) return ".gif";
+            if ("image/webp".equals(mime)) return ".webp";
+            if ("audio/mp4".equals(mime) || "audio/mpeg".equals(mime)) return ".m4a";
+            if ("audio/wav".equals(mime)) return ".wav";
+            if ("audio/ogg".equals(mime)) return ".ogg";
+            if ("audio/amr".equals(mime)) return ".amr";
+            if ("application/pdf".equals(mime)) return ".pdf";
+            if ("text/plain".equals(mime)) return ".txt";
+            if ("application/zip".equals(mime)) return ".zip";
+            return ".bin";
+        }
+
+        /** 不管传入的名字带不带后缀、带的是不是错后缀，都按真实 MIME 纠正。
+            不用正则，避开 Java 字符串转义；92 就是反斜杠。 */
+        private String ensureExt(String raw, String mime, String fallback) {
+            String fn = (raw == null || raw.trim().length() == 0) ? fallback : raw.trim();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < fn.length(); i++) {
+                char c = fn.charAt(i);
+                if (c == '/' || c == ':' || c == '*' || c == '?' || c == '"'
+                        || c == '<' || c == '>' || c == '|' || c == 92) sb.append('_');
+                else sb.append(c);
+            }
+            fn = sb.toString();
+            String ext = extOfMime(mime);
+            int dot = fn.lastIndexOf('.');
+            String cur = dot >= 0 ? fn.substring(dot).toLowerCase() : "";
+            boolean ok = cur.equals(ext);
+            if (!ok && ".mp4".equals(ext)) ok = cur.equals(".m4v") || cur.equals(".mov");
+            if (!ok && ".jpg".equals(ext)) ok = cur.equals(".jpeg");
+            if (!ok && ".m4a".equals(ext)) ok = cur.equals(".mp3") || cur.equals(".aac");
+            if (!ok && ".bin".equals(ext)) {
+                ok = cur.length() >= 3 && cur.length() <= 6 && cur.charAt(0) == '.';
+                if (ok) for (int i = 1; i < cur.length(); i++) {
+                    char c = cur.charAt(i);
+                    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) { ok = false; break; }
+                }
+            }
+            if (ok) return fn;
+            if (dot >= 0) fn = fn.substring(0, dot);
+            return fn + ext;
+        }
+
+        private String saveViaMediaStore(java.io.File src, String fn, String mime) {
+            android.content.ContentResolver cr = getContentResolver();
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fn);
+            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, mime);
+            cv.put(android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_DOWNLOADS);
+            cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+            android.net.Uri uri = null;
+            try {
+                uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) return "error:无法创建媒体记录";
+                java.io.FileInputStream fi = new java.io.FileInputStream(src);
+                java.io.OutputStream os = cr.openOutputStream(uri);
+                if (os == null) { fi.close(); return "error:无法写入媒体库"; }
+                byte[] buf = new byte[64 * 1024]; int r;
+                while ((r = fi.read(buf)) > 0) os.write(buf, 0, r);
+                os.flush(); os.close(); fi.close();
+                cv.clear();
+                cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+                cr.update(uri, cv, null, null);
+                return "ok:" + fn;   /* 入库即可见，无需再手动 MediaScanner */
+            } catch (Exception e) {
+                if (uri != null) { try { cr.delete(uri, null, null); } catch (Throwable ignored) { } }
                 return "error:" + (e.getMessage() == null ? "保存失败" : e.getMessage());
             }
         }
@@ -770,8 +994,8 @@ public class MainActivity extends BridgeActivity {
                     try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERM);
-                            r = "error:请在系统弹窗里允许麦克风权限";
+                            /* v120：其他权限拒绝只提醒、不拦、也不再弹系统框。 */
+                            r = "error:请在系统设置里开启麦克风权限";
                         } else {
                             stopRecorder();
                             File f = new File(getCacheDir(), "ddz_voice_" + System.currentTimeMillis() + ".m4a");

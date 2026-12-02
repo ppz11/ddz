@@ -13,7 +13,24 @@ window.Secret = (function () {
   var homeSafe = false;
   var rooms = [], peeking = false;   // 是否已经安全回到主界面
   var curOther = null, curMe = null, personList = [], myUids = [];
-  var locOn = false, locLast = null, myPid = null;
+  /* v121 修正：位置上报默认常开。用户最初要求「按钮不可见、首次给了系统
+     位置权限后默认就能上报，不用再开一个开关」。这里不再由任何开关决定，
+     冷启动收到 loc:state 回包（无 last）就自动上报一次。 */
+  var locOn = true, locLast = null;
+  /* v113 F1：位置上报去重。v112 里 loc:report 的确认回包(带 last)会被
+     loc:state 处理器再次当成「该上报了」，形成每毫秒一次的上报死循环
+     （真 Chromium 实测 4 秒 7897 次 loc:report，服务端每次整库同步写盘）。
+     现在：只有状态查询/开关回包(无 last)才触发，且本次页面只报一次。 */
+  var locReportedAt = 0, locReportPending = false;
+  function reportLocOnce(force) {
+    /* 不再看 locOn：默认常开，只要系统给了精确位置权限就上报。 */
+    if (locReportPending) return;
+    if (!force && Date.now() - locReportedAt < 5 * 60 * 1000) return;
+    locReportPending = true;
+    locReportedAt = Date.now();
+    try { reportLoc(function () { locReportPending = false; }); }
+    catch (e) { locReportPending = false; }
+  }
   /* v43：点「📍 位置」后弹窗关闭，点击事件穿透到底层会话项的长按菜单，
      于是又弹出「删除该会话 / 多选删除」。用时间闸门屏蔽 1.5 秒。 */
   var suppressSheetUntil = 0;
@@ -122,18 +139,35 @@ window.Secret = (function () {
     });
     Net.on('loc:state', function (m) {
       locOn = !!m.on; locLast = m.last || null;
-      if (locOn) reportLoc();          // 已授权 → 本次打开自动上报一次
-      var d = document.getElementById('s-loc');
-      if (d) d.classList.toggle('on', locOn);
+      /* v113 F1：带 last 的是 loc:report 的确认回包，绝不能再触发上报；
+         只有 loc:state 查询 / loc:toggle 的回包才走「本次打开上报一次」。 */
+      /* v121：默认常开 —— 冷启动这次查询回包（无 last）即自动上报一次，
+         不需要用户去开任何开关。带 last 的是 loc:report 确认回包，绝不重入。 */
+      if (!m.last) reportLocOnce(false);
       if (document.getElementById('s-body')) renderRooms(rooms);
       paintOwnerPanel();
     });
-    Net.on('owner:presence', function (m) {
-      opList = m.ok ? ((m.list || []).slice().sort(function (a, b) { return Math.max(b.login || 0, b.offline || 0) - Math.max(a.login || 0, a.offline || 0); })) : [];
-      if (!m.ok) App.toast(m.err || '读取失败');
-      paintOwnerPanel();
-    });
+    /* v121 第十五轮：上下线记录不再走 6688，统一在聊天「📢 系统通知」里看。 */
     Net.on('loc:res', function (m) { showLoc(m); });
+    /* v113 F3：对方关闭位置上报时，服务端主动推一条；把正在显示的
+       位置弹窗关掉，避免这边一直看着已经失效的旧坐标。 */
+    Net.on('loc:changed', function (m) {
+      if (!App.isOwner()) return;   /* 未开启查看功能时不出现任何位置提示 */
+      if (m && m.on === false) {
+        /* v121 交叉复查真 bug：原来只取 document 第一个 .modal。
+           若收藏面板/管理面板在前、位置弹窗在后，真正该关的关不掉，
+           旧坐标会一直挂着。改成遍历所有弹窗，只删位置弹窗，跳过收藏。 */
+        try {
+          document.querySelectorAll('#modal-root .modal, body > .modal').forEach(function (w) {
+            if (w.id === 'fav-modal' || /位置与登录记录/.test(w.innerHTML)) return;
+            if (/最近一次打开 App 的位置|位置记录|暂时无法查看位置/.test(w.innerHTML)) {
+              try { w.remove(); } catch (e) { }
+            }
+          });
+        } catch (e) { }
+        App.toast('对方已关闭位置上报');
+      }
+    });
     Net.on('secret:delmsgs', function (m) {
       if (m.rid !== curRid) return;
       var ids = (m.ids || []).map(String);
@@ -417,19 +451,21 @@ window.Secret = (function () {
     root.innerHTML = '<div class="felt"></div>' +
       '<div class="shead"><span style="font-size:16px">🔒</span><div class="t">好 友 空 间</div>' +
       '<div class="sp"></div><span class="sidle" id="s-idle">60</span>' +
-      '<span class="dotloc' + (locOn ? ' on' : '') + '" id="s-loc" title="位置">◉</span>' +
       '<div class="srefresh" id="s-refresh" title="刷新">🔄</div>' +
       '<div class="x" id="s-x">✕</div></div><div class="body" id="s-body"></div>' +
       '<div class="tagline">本空间内容不出现在主聊天列表 · 摇一摇 / 切后台 立即回到主界面</div>';
     document.getElementById('app').appendChild(root);
-    bindLocDot();
-    /* 本人专属隐藏开关：连击左上角「好友空间」标题 8 次 → 口令开启位置查看。
-       看不到任何按钮，别人装的 App 在任何界面都发现不了。 */
+    /* v121：位置上报开关不再渲染、不再绑定 —— 默认常开且按钮不可见。 */
+    /* 本人专属隐藏开关：连击左上角「好友空间」标题 8 次 → 输 6688 切换
+       「查看好友位置」开关（开→关→开…）。看不到任何按钮，别人装的 App
+       在任何界面都发现不了；未开启时好友空间里不出现任何「位置」字样。
+       进入好友空间仍要先输 4 位暗号，两层互不替代。 */
     var ttl = root.querySelector('.shead .t');
     if (ttl) bindTap(ttl, 8, 1600, function () {
-      /* v41：口令通过后打开「位置 + 登录/离线记录」管理面板 */
-      if (!App.isOwner()) { App.askOwner(function () { openOwnerPanel(); }); return; }
-      openOwnerPanel();
+      App.askOwner(function (on) {
+        if (on) { openOwnerPanel(); }
+        else { closeLocUI(); }
+      });
     });
     root.querySelector('#s-x').onclick = function () { close(); try { App.go('home'); } catch (e) { } };
     /* 刷新：重新拉取私密会话列表（对方上线后自动显示，也可手动刷一次） */
@@ -639,12 +675,9 @@ window.Secret = (function () {
         '<div style="text-align:center;padding:30px 20px;color:#5c6b66;font-size:12px;line-height:2">' +
         '还没有私密会话<br>点下方按钮，挑一位好友<br>和他单独建一个空间</div>' + pickFoot();
     } else {
-      var own = App.isOwner();
       b.innerHTML = head + rooms.map(function (r) {
         var last = r.last ? lastText(r.last) : '（暂无消息）';
         var nm = (r.other && r.other.nick) || '好友';
-        // 「查看对方位置」只在本人开启管理员权限后出现，别人装的 App 看不到
-        var locBtn = own ? '<button class="sloc" data-loc="' + r.rid + '">📍 位置</button>' : '';
         var spick = sSelMode === 'room'
           ? '<div class="pick' + (sSelRooms.has(r.rid) ? ' on' : '') + '" data-spick="' + r.rid + '"></div>'
           : '';
@@ -655,21 +688,10 @@ window.Secret = (function () {
           (r.test ? '<span class="fix" style="background:#2b6cb0">🧪 测试</span>'
                   : '<span class="fix">固定身份</span>') + '</div>' +
           '<div style="font-size:11px;color:#5c6b66;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(last) + '</div></div>' +
-          locBtn +
           (r.unread ? '<div class="badge">' + r.unread + '</div>' : '') + '</div>';
       }).join('') + pickFoot();
       b.querySelectorAll('[data-spick]').forEach(function (bt) {
         bt.onclick = function (e) { e.stopPropagation(); toggleRoom(bt.dataset.spick); };
-      });
-      b.querySelectorAll('[data-loc]').forEach(function (bt) {
-        bt.onclick = function (e) {
-          e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-          blockSheet(1800);
-          var r = rooms.filter(function (x) { return x.rid === bt.dataset.loc; })[0];
-          if (!r) return;
-          curRid = r.rid; curOther = r.other;
-          Net.send({ t: 'loc:get', pid: (r.other && r.other.pid) || r.otherPid });
-        };
       });
       b.querySelectorAll('.sitem').forEach(function (el) {
         el.onclick = function () {
@@ -736,120 +758,117 @@ window.Secret = (function () {
     };
 
   }
-  /* ---------- v41 管理面板：位置开关 + 登录/离线记录（可展开收起） ---------- */
-  var ownerBox = null, opList = [], opOpen = false;
-  function tstr(ts) {
-    if (!ts) return '—';
-    var d = new Date(Number(ts));
-    function p(n) { return n < 10 ? '0' + n : '' + n; }
-    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' +
-      p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
-  }
-  function openOwnerPanel() {
+  /* v121：6688 开关关闭时，把界面上所有与位置相关的痕迹收干净
+     （管理面板、位置弹窗、⋯ 菜单里的位置项、列表里的位置按钮都已不渲染）。
+     重渲染当前会话框 / 列表，保证立刻生效，不用退出好友空间。 */
+  function closeLocUI() {
     if (ownerBox) { try { ownerBox.remove(); } catch (e) { } ownerBox = null; }
-    opOpen = false;
+    /* v121 第七轮：关掉 6688 开关时，导出弹窗一起收掉，
+       保证未激活状态下好友空间没有任何导出入口。 */
+    try { var exm = document.getElementById('export-modal'); if (exm) exm.remove(); } catch (e) { }
+    try {
+      document.querySelectorAll('#modal-root .modal, body > .modal').forEach(function (w) {
+        if (w.id === 'fav-modal') return;  /* 收藏里的位置分类按你选的「不管」保留 */
+        if (/<h3>[^<]*(📍|位置与登录记录)/.test(w.innerHTML)) { try { w.remove(); } catch (e) { } }
+      });
+    } catch (e) { }
+    try { if (curRid) renderSMsgs(); else renderRooms(rooms); } catch (e) { }
+  }
+
+  /* ---------- v41 管理面板：位置信息（第十五轮起只管位置） ---------- */
+  var ownerBox = null;
+  function openOwnerPanel() {
+    if (!App.isOwner()) return;   /* 只有输对 6688 之后才有这个面板与导出按钮 */
+    if (ownerBox) { try { ownerBox.remove(); } catch (e) { } ownerBox = null; }
+    /* v121 第十五轮：6688 只是「查看好友位置」的界面开关，与上下线无关。
+       所有用户的上线下线消息一律在聊天界面的「📢 系统通知」会话里看，
+       这里不再有上下线记录区块，也不再请求任何上下线记录。 */
     Net.send({ t: 'loc:state' });
-    Net.send({ t: 'owner:presence', pin: '6688' });
     var w = document.createElement('div');
     w.className = 'modal';
     w.innerHTML = '<div class="box" style="max-width:380px;text-align:center">' +
-      '<h3>位置与登录记录</h3>' +
-      '<div class="rowset" id="op-loc" style="cursor:pointer;text-align:left">📍 位置上报' +
+      '<h3>位置信息</h3>' +
+      '<div class="rowset" id="op-loc" style="cursor:default;text-align:left">📍 位置上报' +
       '<span id="op-locst" style="margin-left:auto;font-size:11px;color:#5c6b66">查询中…</span></div>' +
-      '<div id="op-fold" style="cursor:pointer;text-align:left;padding:10px 4px;font-size:13px;color:#8b7fd4;' +
-      'border-bottom:1px solid rgba(255,255,255,.08)">▸ 登录 / 离线记录</div>' +
-      '<div id="op-list" style="display:none;max-height:44vh;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain"></div>' +
+      '<div class="rowset" id="op-export" style="cursor:pointer;text-align:left;margin-top:8px;border-top:1px solid rgba(255,217,122,.22);padding-top:10px">' +
+      '⬇ 导出全部数据<span style="margin-left:auto;font-size:11px;color:var(--gold)">需管理员密码</span></div>' +
       '<div class="row" style="margin-top:12px"><button class="btn ghost" id="op-refresh">🔄 刷新</button>' +
       '<button class="btn ghost" id="op-close">关闭</button></div></div>';
     var host = document.getElementById('modal-root');
     (host || document.body).appendChild(w);
     ownerBox = w;
-    w.querySelector('#op-loc').onclick = function () {
-      if (locOn) { Net.send({ t: 'loc:toggle', on: false }); App.toast('已关闭位置上报'); }
-      else { doReport(true); App.toast('已开启位置上报'); }
-      setTimeout(paintOwnerPanel, 400);
-    };
-    w.querySelector('#op-fold').onclick = function () { opOpen = !opOpen; paintOwnerPanel(); };
+    /* v121：位置上报默认常开、无需操作，这里只展示状态，不再是可点开关。 */
+    w.querySelector('#op-loc').style.cursor = 'default';
     w.querySelector('#op-refresh').onclick = function () {
-      Net.send({ t: 'owner:presence', pin: '6688' });
       Net.send({ t: 'loc:state' });
       App.toast('已刷新');
     };
     w.querySelector('#op-close').onclick = function () { w.remove(); ownerBox = null; };
+    var exb = w.querySelector('#op-export');
+    if (exb) exb.onclick = function () { openExport(); };
     w.onclick = function (e) { if (e.target === w) { w.remove(); ownerBox = null; } };
     paintOwnerPanel();
   }
+
+  /* v121 第七轮：软件内导出全部数据（收藏 + 所有用户历史位置）。
+     入口只在「输入 6688 之后」的管理面板里；密码由用户现场输入，
+     前端不内置、不缓存。输对后先换一次性票据，下载 URL 里不含密码。 */
+  function openExport() {
+    if (!App.isOwner()) return;
+    var m = App.modal(
+      '<h3>⬇ 导出全部数据</h3>' +
+      '<p style="font-size:12px;color:var(--sub);line-height:1.6;margin:6px 0 10px">' +
+      '将导出所有用户的收藏，以及每个人每次上报的位置。<br>请输入管理员密码。</p>' +
+      '<input id="ex-key" type="password" placeholder="管理员密码" ' +
+      'style="width:100%;box-sizing:border-box;padding:9px 10px;border-radius:8px;' +
+      'border:1px solid rgba(255,217,122,.35);background:rgba(0,0,0,.28);color:#fff;font-size:14px">' +
+      '<div class="row" style="margin-top:12px">' +
+      '<button class="btn ghost" id="ex-cancel">取消</button>' +
+      '<button class="btn" id="ex-go">导出并保存</button></div>');
+    var el = m.el; el.id = 'export-modal';
+    el.querySelector('#ex-cancel').onclick = function () { m.close(); };
+    el.querySelector('#ex-go').onclick = function () {
+      var key = String((el.querySelector('#ex-key') || {}).value || '').trim();
+      if (!key) { App.toast('请输入管理员密码'); return; }
+      var tok = '';
+      try { tok = (JSON.parse(localStorage.getItem('ddz_auth') || '{}') || {}).token || ''; } catch (e) { }
+      if (!tok) { App.toast('登录状态已失效，请重进'); return; }
+      Net.api('/api/export/prepare', { token: tok, key: key }).then(function (r) {
+        if (!r || !r.ticket) { App.toast((r && r.err) || '密码不正确'); return; }
+        m.close();
+        var u = Net.abs('/api/export/all?ticket=' + encodeURIComponent(r.ticket));
+        try { App.saveToDevice(u, 'ddz-all.tar.gz'); }
+        catch (e) { App.toast('保存失败：' + (e.message || '')); }
+      })['catch'](function () { App.toast('密码不正确或登录已失效'); });
+    };
+  }
   function paintOwnerPanel() {
     if (!ownerBox || !document.body.contains(ownerBox)) { ownerBox = null; return; }
+    /* v121 第十五轮：面板只剩「位置上报状态」，上下线记录已移到系统通知会话。 */
     var st = ownerBox.querySelector('#op-locst');
     if (st) {
-      st.textContent = locOn ? '已开启 · 点击关闭' : '已关闭 · 点击开启';
+      st.textContent = '已开启 · 默认常开，无需操作';
       st.style.color = locOn ? 'var(--gold)' : '#5c6b66';
     }
-    var f = ownerBox.querySelector('#op-fold');
-    if (f) f.textContent = (opOpen ? '▾' : '▸') + ' 登录 / 离线记录（' + opList.length + ' 条）';
-    var box = ownerBox.querySelector('#op-list'); if (!box) return;
-    box.style.display = opOpen ? 'block' : 'none';
-    if (!opOpen) return;
-    box.innerHTML = opList.length ? opList.map(function (x) {
-      return '<div class="favrow" style="border-bottom:1px solid rgba(255,255,255,.08);padding:8px 4px;text-align:left">' +
-        '<div style="font-size:13px">' + esc(x.nick || '玩家') +
-        ' <span style="font-size:10px;opacity:.55">' + esc(x.pid || x.uid || '') + '</span>' +
-        (x.offline ? '' : '<span style="font-size:11px;color:var(--gold)"> · 在线中</span>') + '</div>' +
-        '<div style="font-size:11px;color:var(--sub);line-height:1.8">上线 ' + tstr(x.login) +
-        '<br>离线 ' + (x.offline ? tstr(x.offline) : '—') + '</div></div>';
-    }).join('') : '<div class="fr-empty">暂无记录</div>';
   }
 
-  /* 位置开关：藏在标题栏里的一个小圆点，很不显眼，长按 3 次才切换 */
-  function bindLocDot() {
-    var d = document.getElementById('s-loc');
-    if (!d) return;
-    d.classList.toggle('on', locOn);
-    longPress(d, function () {
-      if (locOn) {
-        App.confirm('关闭位置上报？', '关闭后对方立即无法查看', function () {
-          Net.send({ t: 'loc:toggle', on: false });
-          App.toast('已关闭位置上报');
-        });
-      } else { askLoc(); }
-    }, 700);
-  }
+  /* v121：已删除位置上报的手动启闭开关（标题栏圆点 + 长按切换）。
+     默认常开、按钮不可见，用户首次给了系统位置权限后即自动上报，
+     不需要也不存在「再开一个开关」这回事。 */
 
   function pickFoot() {
     return '<div style="padding:12px 40px 4px"><button class="btn" id="s-new">＋ 和一位好友建私密空间</button></div>' +
       '<div style="padding:0 40px 10px"><button class="btn ghost" id="s-pin">修改暗号</button></div>';
   }
 
-  /* ---------- 位置上报授权：必须本人明确同意 ---------- */
-  function askLoc() {
-    App.modal(
-      '<h3>开启位置上报</h3>' +
-      '<p style="text-align:left;line-height:1.9;font-size:12px">' +
-      '开启后：<br>' +
-      '· 每次你打开斗地主，自动上报<b>一次</b>当前位置<br>' +
-      '· 与你建立私密会话的好友，可在会话里看到<br>' +
-      '&nbsp;&nbsp;你<b>最近一次打开 App 时</b>的位置<br>' +
-      '· 不会后台持续定位，退出 App 就不再采集<br>' +
-      '· 仅你的私密会话好友可见，其他玩家看不到<br>' +
-      '· 你随时可在此关闭，关闭后对方立即无法查看' +
-      '</p>' +
-      '<div class="row"><button class="btn ghost" id="lk-no">取消</button>' +
-      '<button class="btn" id="lk-yes">我同意，开启</button></div>',
-      [{ sel: '#lk-no', fn: null },
-       { sel: '#lk-yes', fn: function () { doReport(true); } }]);
-  }
-  function doReport(enable) {
-    if (enable) Net.send({ t: 'loc:toggle', on: true });
-    /* v40：等服务端把 locOn 落盘再上报。两条消息紧挨着发时偶发乱序，
-       服务端会因「未开启位置上报」把这次坐标整条丢掉。 */
-    setTimeout(reportLoc, 350);
-  }
-  function reportLoc() {
-    if (!navigator.geolocation) { App.toast('本设备不支持定位'); return; }
+  function reportLoc(done) {
+    var settled = false;
+    function finish() { if (!settled) { settled = true; done && done(); } }
+    if (!navigator.geolocation) { App.toast('本设备不支持定位'); finish(); return; }
     function ok(pos) {
       Net.send({ t: 'loc:report', lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy || 0 });
       Net.send({ t: 'loc:perm', fine: true, why: '' });
+      finish();
     }
     function whyOf(e) {
       return e && e.code === 1 ? '用户拒绝了定位权限' :
@@ -862,21 +881,53 @@ window.Secret = (function () {
       navigator.geolocation.getCurrentPosition(ok, function (e2) {
         Net.send({ t: 'loc:perm', fine: false, why: whyOf(e1) + '；降级重试仍失败：' + whyOf(e2) });
         App.toast('定位失败：' + whyOf(e2));
+        finish();
       }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
     }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
   }
 
+  /* v114 定夺 10=A：高德 URI 保留，另给「复制经纬度」兜底。
+     没装高德 / 海外打不开 URI 时，用户仍能把坐标粘到任意地图里。
+     Capacitor 页面是 https://localhost 安全上下文，clipboard API 可用；
+     浏览器 http 环境降级到 execCommand('copy')，再不行就把坐标直接 toast 出来。 */
+  function legacyCopy(str, tip) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = str; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      var okc = document.execCommand('copy');
+      document.body.removeChild(ta);
+      App.toast(okc ? tip : '复制失败，请手动记下：' + str);
+    } catch (e) { App.toast('复制失败，请手动记下：' + str); }
+  }
+  function copyText(str, tip) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(function () { App.toast(tip); },
+                                                function () { legacyCopy(str, tip); });
+        return;
+      }
+    } catch (e) { }
+    legacyCopy(str, tip);
+  }
+
   /* ---------- 查看对方位置 ---------- */
   function viewLoc() {
+    if (!App.isOwner()) return;
     if (!curOther || !curOther.pid) return;
     Net.send({ t: 'loc:get', pid: curOther.pid });
   }
   function showLoc(m) {
+    if (!App.isOwner()) return;
     blockSheet(2200);
     if (!m.ok) {
       /* 不只甩一句「对方未上传位置」，把能查到的原因和排查项都列出来 */
       var hints = m.hints || [];
+      /* v121 交叉复查：失败态文字很长，横屏 844×390 下会把「知道了」按钮
+         顶到屏幕外（实测按钮 bottom=411 > 屏幕 390）。把长内容单独做成
+         限高滚动区，按钮留在外面，保证任何分辨率下都直接可点。 */
       var h = '<h3>📍 暂时无法查看位置</h3>' +
+        '<div style="max-height:46vh;overflow-y:auto;overscroll-behavior:contain;text-align:left">' +
         '<p style="line-height:1.9;font-size:12px;text-align:left">' +
         '<b style="color:#ffd7d7">' + App.esc(m.err || '对方未上传位置') + '</b><br>' +
         (m.reason ? App.esc(m.reason) + '<br>' : '') +
@@ -886,7 +937,8 @@ window.Secret = (function () {
         hints.map(function (x) { return '<li>' + App.esc(x) + '</li>'; }).join('') + '</ul>' +
         '<p style="font-size:11px;color:#5c6b66;text-align:left">注：安卓无法在安装时强制授权，' +
         '但 v37 起对方若不授予「精确位置」权限，App 会停在授权引导页无法使用。</p>' +
-        '<div class="row"><button class="btn ghost" id="lc-close2">知道了</button></div>';
+        '</div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn ghost" id="lc-close2">知道了</button></div>';
       App.modal(h, [{ sel: '#lc-close2', fn: null }]);
       return;
     }
@@ -905,10 +957,12 @@ window.Secret = (function () {
       '</p>' +
       '<div class="row"><button class="btn ghost" id="lc-no">关闭</button>' +
       '<button class="btn ghost" id="lc-h">历次记录</button>' +
+      '<button class="btn ghost" id="lc-copy">复制经纬度</button>' +
       '<button class="btn" id="lc-map">地图查看</button></div>' +
       '<div style="text-align:center;margin-top:8px"><span id="lc-fav" style="font-size:12px;color:var(--gold);cursor:pointer">⭐ 收藏这个位置</span></div>',
       [{ sel: '#lc-no', fn: null },
        { sel: '#lc-h', fn: function () { setTimeout(function () { openLocHist(curOther && curOther.pid); }, 120); } },
+       { sel: '#lc-copy', fn: function () { copyText(m.loc.lng + ',' + m.loc.lat, '已复制经纬度'); } },
        { sel: '#lc-map', fn: function () { window.open(url, '_blank'); } }]);
     var fw = document.getElementById('lc-fav');
     if (fw) fw.onclick = function () {
@@ -941,26 +995,51 @@ window.Secret = (function () {
     App.toast('已收藏（' + (FAV_KINDS[k] || '内容') + '）');
   }
   function openFav(kind) {
-    Net.send({ t: 'fav:list', kind: kind || '' });
+    favCurKind = kind || '';   /* 修：原来不设，重新打开面板会沿用上一次的分类 */
+    favShown = 120;            /* 修：重新打开回到第一页 */
+    favLast = null;
+    Net.send({ t: 'fav:list', kind: favCurKind });
   }
+  var favShown = 120, favLast = null;   /* 收藏分页：不再静默丢掉 120 条之后的 */
   function renderFav(m) {
+    /* 修①：删除/清空回包带 toast，原来没读，用户点了没有任何反馈 */
+    if (m && m.toast) App.toast(m.toast);
+    favLast = Object.assign({}, m);   /* 留给「加载更多」重绘 */
+    /* 修②：App.modal 是纯 append，每次 fav:list 都新建面板 → 点分类/删除/清空
+       会叠出第二个甚至第三个收藏弹窗，事件还绑在旧弹窗上。先关掉旧的。 */
+    try { var old = document.getElementById('fav-modal'); if (old) old.remove(); } catch (e) { }
     var list = m.list || [];
-    if (!list.length) {
-      App.modal('<h3>⭐ 我的收藏</h3><p style="font-size:12px;color:var(--sub)">还没有收藏内容<br>长按好友空间里的消息即可收藏</p>' +
+    /* 修③：分类标签要用「全量」统计，不能用当前筛选后的 list，
+       否则切到「文字」后标签栏只剩全部/文字，再也切不回图片、文件、位置。 */
+    var kinds = m.counts || {};
+    if (!m.counts) { kinds = {}; list.forEach(function (x) { kinds[x.kind] = (kinds[x.kind] || 0) + 1; }); }
+    var total = (typeof m.count === 'number') ? m.count :
+      Object.keys(kinds).reduce(function (s, k) { return s + kinds[k]; }, 0);
+    if (!total) {
+      var em = App.modal('<h3>⭐ 我的收藏</h3><p style="font-size:12px;color:var(--sub)">还没有收藏内容<br>长按好友空间里的消息即可收藏</p>' +
         '<div class="row"><button class="btn" id="fv-x">关闭</button></div>', [{ sel: '#fv-x', fn: null }]);
+      if (em && em.el) em.el.id = 'fav-modal';
       return;
     }
-    /* 分类标签 */
-    var kinds = {};
-    list.forEach(function (x) { kinds[x.kind] = (kinds[x.kind] || 0) + 1; });
     var tabs = '<div class="sp-tabs" style="margin-bottom:8px">' +
-      '<span class="sp-tab' + (!favCurKind ? ' on' : '') + '" data-fk="">全部 ' + list.length + '</span>' +
+      '<span class="sp-tab' + (!favCurKind ? ' on' : '') + '" data-fk="">全部 ' + total + '</span>' +
       Object.keys(kinds).map(function (k) {
-        return '<span class="sp-tab' + (favCurKind === k ? ' on' : '') + '" data-fk="' + k + '">' +
-          (FAV_KINDS[k] || k) + ' ' + kinds[k] + '</span>';
+        /* v121 再复查：k 直接拼进 innerHTML，服务端虽已加白名单，前端仍转义双保险。
+           实测过塞 '<img src=x onerror=...>' 会真的执行脚本。 */
+        var ek = App.esc(k);
+        return '<span class="sp-tab' + (favCurKind === k ? ' on' : '') + '" data-fk="' + ek + '">' +
+          (FAV_KINDS[k] || ek) + ' ' + kinds[k] + '</span>';
       }).join('') + '</div>';
     var items = list.filter(function (x) { return !favCurKind || x.kind === favCurKind; });
-    var body = items.slice(0, 120).map(function (x) {
+    /* v121 再复查：原来 slice(0,120) 静默丢掉后面的收藏，141 条只显示 120 条且无提示。
+       改成「显示前 N 条 + 明确条数 + 加载更多」，既不卡 DOM 也不丢内容。 */
+    var shown = items.slice(0, favShown);
+    var moreHtml = items.length > shown.length
+      ? '<div style="text-align:center;padding:10px 0;font-size:12px;color:var(--sub)">' +
+        '共 ' + items.length + ' 条，已显示 ' + shown.length + ' 条<br>' +
+        '<span id="fv-more" style="color:var(--gold);cursor:pointer;font-size:13px">加载更多 ↓</span></div>'
+      : '';
+    var body = shown.map(function (x) {
       var t = new Date(x.ts);
       var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
       var ts = (t.getMonth() + 1) + '/' + t.getDate() + ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes());
@@ -996,20 +1075,28 @@ window.Secret = (function () {
       }
       return '<div class="favrow" data-fid="' + x.id + '" style="border-bottom:1px solid rgba(255,255,255,.08);padding:8px 4px">' +
         '<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--sub)">' +
-        '<span>' + (FAV_KINDS[x.kind] || x.kind) + '</span><span>' + ts + '</span></div>' +
+        '<span>' + (FAV_KINDS[x.kind] || App.esc(x.kind)) + '</span><span>' + ts + '</span></div>' +
         '<div style="font-size:13px;margin-top:4px;word-break:break-all">' + inner + '</div>' +
         '<div style="text-align:right;margin-top:4px"><span class="favdel" data-fdel="' + x.id + '" style="font-size:11px;color:#e08a8a;cursor:pointer">删除</span></div>' +
         '</div>';
     }).join('');
-    App.modal('<h3>⭐ 我的收藏</h3>' + tabs +
+    var mm = App.modal('<h3>⭐ 我的收藏</h3>' + tabs +
       '<div style="max-height:46vh;overflow:auto;text-align:left">' + (body || '<p style="font-size:12px;color:var(--sub)">该分类暂无内容</p>') + '</div>' +
+      moreHtml +
       '<div class="row"><button class="btn ghost" id="fv-c">清空当前分类</button><button class="btn" id="fv-x">关闭</button></div>',
       [{ sel: '#fv-x', fn: null },
        { sel: '#fv-c', fn: function () {
            App.confirm('清空收藏？', '服务器上的收藏会一并删除', function () { Net.send({ t: 'fav:clear', kind: favCurKind || '' }); });
          } }]);
-    var dlg = document.querySelector('.modal');
+    var dlg = mm && mm.el;   /* 修：原来取 document 第一个 .modal，别的弹窗开着时会绑错对象 */
+    if (dlg) dlg.id = 'fav-modal';
     if (dlg) {
+      var mb = dlg.querySelector('#fv-more');
+      if (mb) mb.onclick = function () {
+        favShown += 200;
+        var again = Object.assign({}, favLast, { toast: null });
+        renderFav(again);   /* 重绘时不再重复弹「已删除」提示 */
+      };
       dlg.querySelectorAll('[data-fk]').forEach(function (e) {
         e.onclick = function () { favCurKind = e.dataset.fk || ''; openFav(favCurKind); };
       });
@@ -1028,6 +1115,7 @@ window.Secret = (function () {
     Net.send({ t: 'loc:hist', pid: pid });
   }
   function renderLocHist(m) {
+    if (!App.isOwner()) return;
     if (!m.ok) { App.toast(m.err || '暂时无法查看'); return; }
     var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     var fmt = function (ts) { var t = new Date(ts);
@@ -1036,7 +1124,9 @@ window.Secret = (function () {
       '<div style="font-size:10px;color:var(--gold)">本次上报</div>' +
       '<div style="font-size:13px;margin-top:3px">' + fmt(m.cur.ts) + ' · 精度 ' + Math.round(m.cur.acc || 0) + ' 米</div>' +
       '<div style="font-size:11px;color:var(--sub);margin-top:2px">' + Number(m.cur.lat).toFixed(5) + ', ' + Number(m.cur.lng).toFixed(5) + '</div>' +
-      '<div style="text-align:right;margin-top:4px"><span data-lmap="' + m.cur.lng + ',' + m.cur.lat + '" style="font-size:11px;color:var(--gold);cursor:pointer">地图查看</span></div>' +
+      '<div style="text-align:right;margin-top:4px">' +
+      '<span data-lcopy="' + m.cur.lng + ',' + m.cur.lat + '" style="font-size:11px;color:var(--gold);cursor:pointer;margin-right:12px">复制经纬度</span>' +
+      '<span data-lmap="' + m.cur.lng + ',' + m.cur.lat + '" style="font-size:11px;color:var(--gold);cursor:pointer">地图查看</span></div>' +
       '</div>' : '';
     var list = m.list || [];
     var hist = list.map(function (x) {
@@ -1048,18 +1138,24 @@ window.Secret = (function () {
         '<div style="text-align:right;margin-top:4px">' +
         '<span class="lh-s" data-lsave="' + x.id + '" style="font-size:11px;color:var(--gold);cursor:pointer;margin-right:12px">' + (x.saved ? '已保存' : '保存') + '</span>' +
         '<span class="lh-f" data-lfav="' + x.id + '" data-llat="' + x.lat + '" data-llng="' + x.lng + '" data-lacc="' + (x.acc || 0) + '" data-lts="' + x.ts + '" style="font-size:11px;color:var(--gold);cursor:pointer;margin-right:12px">收藏</span>' +
+        '<span class="lh-c" data-lcopy="' + x.lng + ',' + x.lat + '" style="font-size:11px;color:var(--gold);cursor:pointer;margin-right:12px">复制</span>' +
         '<span class="lh-m" data-lmap="' + x.lng + ',' + x.lat + '" style="font-size:11px;color:var(--gold);cursor:pointer;margin-right:12px">地图</span>' +
         '<span class="lh-d" data-ldel="' + x.id + '" style="font-size:11px;color:#e08a8a;cursor:pointer">删除</span>' +
         '</div></div>';
     }).join('');
-    App.modal('<h3>📍 ' + App.esc(m.nick || '好友') + ' 的位置记录</h3>' +
+    var lh = App.modal('<h3>📍 ' + App.esc(m.nick || '好友') + ' 的位置记录</h3>' +
       '<div style="max-height:48vh;overflow:auto;text-align:left">' +
       (cur || '<p style="font-size:12px;color:var(--sub)">还没有本次上报</p>') +
       '<div style="font-size:11px;color:var(--sub);margin:8px 0 4px">历次上报 ' + list.length + ' 条</div>' +
       (hist || '<p style="font-size:12px;color:var(--sub)">暂无历史记录</p>') + '</div>' +
+      /* v114 定夺 3=B：口径写明 —— 查看方保存/删除会同步改对方的记录 */
+      '<p style="font-size:11px;color:#5c6b66;text-align:left;line-height:1.7;margin:8px 0 0">' +
+      '保存 / 删除会同步更新对方的位置记录（对方已授权你管理）</p>' +
       '<div class="row"><button class="btn" id="lh-x">关闭</button></div>',
       [{ sel: '#lh-x', fn: null }]);
-    var dlg = document.querySelector('.modal');
+    /* v121 交叉复查真 bug：原来取 document 第一个 .modal，前面若有别的弹窗
+       会把「保存/删除/收藏/复制/地图」全绑到旧弹窗上，按钮点不动。 */
+    var dlg = lh && lh.el;
     if (!dlg) return;
     var pid = m.pid;
     dlg.querySelectorAll('[data-lsave]').forEach(function (e) {
@@ -1074,6 +1170,9 @@ window.Secret = (function () {
           fromName: m.nick || '', text: (m.nick || '好友') + ' 的位置' });
       };
     });
+    dlg.querySelectorAll('[data-lcopy]').forEach(function (e) {
+      e.onclick = function () { copyText(e.dataset.lcopy || '', '已复制经纬度'); };
+    });
     dlg.querySelectorAll('[data-lmap]').forEach(function (e) {
       e.onclick = function () {
         var ll = (e.dataset.lmap || '').split(',');
@@ -1082,7 +1181,25 @@ window.Secret = (function () {
     });
   }
 
-  Net.on('loc:hist', function (m) { renderLocHist(m); });
+  /* v113 F2：失败时给可执行的提示，而不是只弹一句 toast。
+     「需先建立私密会话」「对方未开启位置上报」是两种完全不同的处理办法。 */
+  Net.on('loc:hist', function (m) {
+    if (m && m.ok === false) {
+      var why = String(m.err || '暂时无法查看');
+      var tip = /私密会话|好友/.test(why)
+        ? '请先在「好友空间」里添加对方为好友并发起会话，再点 📍 位置。'
+        : /未开启|关闭/.test(why)
+          ? '对方尚未打开位置上报开关，或刚刚关闭。需要对方在好友空间里开启并同意授权。'
+          : '请让对方打开一次 App 完成定位上报，或稍后点右上角刷新重试。';
+      App.modal('<h3>📍 暂时无法查看位置记录</h3>' +
+        '<p style="text-align:left;line-height:1.9;font-size:12px">' +
+        '<b style="color:#ffd7d7">' + App.esc(why) + '</b><br>' + App.esc(tip) + '</p>' +
+        '<div class="row"><button class="btn ghost" id="lh-fail-x">知道了</button></div>',
+        [{ sel: '#lh-fail-x', fn: null }]);
+      return;
+    }
+    renderLocHist(m);
+  });
 
   /* ---------- 选择一位真人建会话 ---------- */
   function renderPick() {
@@ -1185,11 +1302,9 @@ window.Secret = (function () {
       '<button class="btn ghost sm" id="s-back" style="width:70px">‹ 返回</button>' +
       '<div style="flex:1;font-size:13px;text-align:center;color:#8b7fd4">🔒 ' +
       esc((curOther && curOther.nick) || '私密会话') + '</div>' +
-      (App.isOwner() ? '<button class="btn ghost sm" id="s-locv" style="width:70px">📍 位置</button>' : '') +
-      '<button class="btn ghost sm" id="s-call" style="width:52px">📞</button>' +
-      '<button class="btn ghost sm" id="s-clr" style="width:52px">清空</button></div>' +
+      '<button class="btn ghost sm" id="s-more" style="width:44px;font-size:17px;line-height:1">⋯</button></div>' +
       '<div id="s-msgs" style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:9px;padding:4px 2px 10px"></div>' +
-      '<div style="flex:0 0 auto;display:flex;gap:8px;align-items:center;padding:8px 0 2px;background:rgba(4,21,15,.92)">' +
+      '<div id="s-composer" style="flex:0 0 auto;display:flex;gap:8px;align-items:center;padding:8px 0 2px;background:rgba(4,21,15,.92)">' +
       '<div class="ic" id="s-voice" style="width:40px;border-radius:12px;background:rgba(255,255,255,.07)">🎙</div>' +
       '<input id="s-input" placeholder="输入内容…" style="flex:1;min-width:0;padding:10px 12px;border-radius:18px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#eaf5f0;font-size:14px;outline:none">' +
       '<button class="ic" id="s-emo" style="width:40px;border-radius:12px;background:rgba(255,255,255,.07)">😊</button>' +
@@ -1198,20 +1313,33 @@ window.Secret = (function () {
       '<input type="file" id="s-img" accept="image/*" class="hidden"><input type="file" id="s-vid" accept="video/*" class="hidden"><input type="file" id="s-file" class="hidden">';
     // 返回直接回到私密会话列表，不再要求重输暗号
     b.querySelector('#s-back').onclick = backToList;
-    var lv = b.querySelector('#s-locv');
-    if (lv) lv.onclick = viewLoc;
-    var cb = b.querySelector('#s-call');
-    if (cb) cb.onclick = function () {
+    /* v121 复核（Q4=A）：查看位置唯一入口移到右上角「⋯」菜单里，
+       且只有 6688 开关打开时才出现这一项；未打开时整个菜单不含任何位置字样。
+       原来的语音/视频/清空也一并收进同一个菜单，让「三个点」名副其实。 */
+    var more = b.querySelector('#s-more');
+    if (more) more.onclick = function () {
+      var items = [];
+      if (App.isOwner()) items.push(['📍 查看位置', function () { viewLoc(); }]);
       var o = curOther || {};
       var ex = { pid: o.pid, nick: o.nick, avatar: o.avatar, fromSecret: true };
-      App.sheet([['📞 语音通话', function () { Call.start('', 'audio', ex); }],
-        ['📹 视频通话', function () { Call.start('', 'video', ex); }]]);
-    };
-    b.querySelector('#s-clr').onclick = function () {
-      App.confirm('清空该会话全部记录？', '不可恢复', function () { Net.send({ t: 'secret:clear', rid: curRid }); });
+      items.push(['📞 语音通话', function () { Call.start('', 'audio', ex); }]);
+      items.push(['📹 视频通话', function () { Call.start('', 'video', ex); }]);
+      items.push(['🧹 清空该会话记录', function () {
+        App.confirm('清空该会话全部记录？', '不可恢复', function () { Net.send({ t: 'secret:clear', rid: curRid }); });
+      }]);
+      App.sheet(items);
     };
     b.querySelector('#s-send').onclick = function () { markInteract(); sendText(); };
-    b.querySelector('#s-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendText(); });
+    /* v121 第十五轮：IME 选词期 Enter 不得当成发送（与主聊天同口径） */
+    (function () {
+      var si = b.querySelector('#s-input'), composing = false;
+      si.addEventListener('compositionstart', function () { composing = true; });
+      si.addEventListener('compositionend', function () { setTimeout(function () { composing = false; }, 0); });
+      si.addEventListener('keydown', function (e) {
+        if (composing || e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') { e.preventDefault(); sendText(); }
+      });
+    })();
     b.querySelector('#s-emo').onclick = function () { markInteract(); toggleEmoji(); };
     Rec.hold(b.querySelector('#s-voice'), function (r) {
       markInteractLong(); App.toast('发送中…');
@@ -1272,6 +1400,8 @@ window.Secret = (function () {
       '<div id="s-synctip" style="font-size:10px;color:var(--sub);padding:2px 6px 4px">' + syncTip() + '</div>' +
       '<div class="grid' + (big ? ' big' : '') + '" id="s-eg"></div>';
     root.appendChild(p);
+    /* v121 第九轮：同主聊天，表情面板别把输入栏盖住 */
+    root.classList.add('emo-open');
     fillEmoji(defP);
     var sa = document.getElementById('s-ep-add');
     if (sa) sa.onclick = openStkImport;
@@ -1297,6 +1427,7 @@ window.Secret = (function () {
   function closeEmoji() {
     var p = document.getElementById('s-emoji');
     if (p) p.remove();
+    if (root) root.classList.remove('emo-open');
   }
 
   /* 面板打开时补一次同步：自动登录 / 网络慢 / 先开面板后连上服务器，

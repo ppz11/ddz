@@ -175,6 +175,42 @@
     return follow(g, seat, hand, needBeat, last);
   }
 
+  /* ==================================================================
+   * v101：估算「这手牌最少要几手才能走完」。
+   * 旧版只看 fragility（碎牌统计）和点数，导致机器人先把大牌甩出去、
+   * 最后攥一把小单张走不掉，看着就是「从大到小出、还输了」。
+   * 这里用 allMoves 做贪心拆牌：每轮挑「张数最多、点数最小、不拆炸弹」
+   * 的一手，直到走完，得到的手数才是真正的目标函数。
+   * ================================================================== */
+  var HC_CACHE = {};
+  function estimateHands(hand) {
+    if (!hand || !hand.length) return 0;
+    var key = hand.map(function (c) { return c.v; }).sort(function (x, y) { return x - y; }).join(',');
+    if (HC_CACHE[key] != null) return HC_CACHE[key];
+    if (Object.keys(HC_CACHE).length > 4000) HC_CACHE = {};
+    var pool = hand.slice(), n = 0, guard = 0;
+    while (pool.length && guard++ < 25) {
+      var moves = DDZ.allMoves(pool);
+      if (!moves || !moves.length) break;
+      var best = null, bestScore = 1e9;
+      for (var i = 0; i < moves.length; i++) {
+        var cs = DDZ.byId(pool, moves[i]);
+        var inf = DDZ.parse(cs);
+        if (!inf) continue;
+        var sc = -cs.length * 3 + inf.main * 0.12;
+        if (inf.type === 'bomb' || inf.type === 'rocket') sc += 80;
+        if (sc < bestScore) { bestScore = sc; best = moves[i]; }
+      }
+      if (!best) break;
+      var set = {}; best.forEach(function (id) { set[id] = 1; });
+      pool = pool.filter(function (c) { return !set[c.id]; });
+      n++;
+    }
+    if (pool.length) n += pool.length;      // 兜底：拆不出来的散牌各算一手
+    HC_CACHE[key] = n;
+    return n;
+  }
+
   function freePlay(g, seat, hand) {
     var i, L = getLevel();
     // 一手走完
@@ -193,33 +229,36 @@
 
     function score(x) {
       var s = 0, t = x.info.type;
-      var big = x.info.main >= 14 ? 1 : 0;
-      s -= x.info.main * 1.0;                            // 先出小牌
-      if (t === 'bomb' || t === 'rocket') s += 120;      // 炸弹留着
-      if (big) s += 26;
-      if (t === 'straight' || t === 'dstraight' || t === 'plane') s -= x.ids.length * 3.2;  // 长牌型优先
+      var rest = (L.lookahead >= 2) ? restOf(hand, x.cards) : null;
+      /* v101 主导项：出完这一手，剩下的牌还要几手。
+         比「先出小牌」重要得多 —— 先甩大牌会让 rest 碎成一堆单张。 */
+      if (rest) s += estimateHands(rest) * 26;
+      s -= x.info.main * 0.28;                          // 小牌优先（弱权重）
+      if (t === 'bomb' || t === 'rocket') s += 150;     // 炸弹/王炸留着控场
+      if (x.info.main >= 15) s += 24;
+      if (t === 'straight' || t === 'dstraight' || t === 'plane' ||
+          t === 'plane1' || t === 'plane2') s -= x.ids.length * 2.2;
       if (t === 'triple1' || t === 'triple2') s -= 2;
-      if (t === 'single' && x.info.main <= 8) s -= 3;
-      // 拆牌惩罚：不要拆对子/三张
+      if (t === 'single' && x.info.main <= 8) s -= 1.5;
+      // 拆牌惩罚：不要拆对子 / 三张 / 炸弹
       var cc = countMap(x.cards);
       Object.keys(cc).forEach(function (v) {
         if (c[v] === 2 && cc[v] === 1) s += 8;
         if (c[v] === 3 && cc[v] < 3) s += 12;
-        if (c[v] === 4 && cc[v] < 4) s += 40;
+        if (c[v] === 4 && cc[v] < 4) s += 60;
       });
-      /* v75：高难度看「出完这手还剩几手碎牌」，优先选让剩余手牌更整齐的一手。
-         这是 lookahead 参数第一次真正生效，也是地主不再把牌权白送出去的关键。 */
-      if (L.lookahead >= 2) {
-        var rest = restOf(hand, x.cards);
-        s += fragility(rest) * (1.2 + L.lookahead * 0.35);
-        if (rest.length === 0) s -= 200;
+      if (rest) {
+        s += fragility(rest) * 0.8;
+        if (rest.length === 0) s -= 300;
+        /* 还没到最后一手时，别把 2 / 王当普通牌领出去 */
+        if (x.info.main >= 15 && estimateHands(rest) >= 2) s += 30;
       }
-      /* v75：对手快出完时，别再出小单张送牌权；长牌型一次多走几张更实在 */
+      /* 对手快出完时，别再出小单张送牌权；长牌型一次多走几张更实在 */
       if (oppLast <= 4) {
         if (t === 'single' && x.info.main <= 10) s += 22;
-        if (x.ids.length >= 5) s -= 10;
+        if (x.ids.length >= 5) s -= (oppLast <= 2 ? 25 : 10);
       }
-      /* v75：记牌判定为「外面已无更大牌」的顶张，果断走掉，不再当宝贝攥着 */
+      /* 记牌判定为「外面已无更大牌」的顶张，果断走掉 */
       if (L.count >= 1 && t === 'single' && isTop(x.info.main, hand, g)) s -= 7;
       return s;
     }
@@ -296,8 +335,13 @@
         if (c[v] === 3 && cc[v] < 3) s += 14;
         if (c[v] === 4 && cc[v] < 4) s += 60;
       });
-      /* 高难度：同样能压，优先选「压完剩牌最整齐」的那一手 */
-      if (L.lookahead >= 3) s += fragility(restOf(hand, x.cards)) * 0.8;
+      /* 高难度：同样能压，优先选「压完剩牌最整齐」的那一手。
+         v101：用最少手数作为主判据，不再为了省一张大牌把牌型拆散。 */
+      if (L.lookahead >= 2) {
+        var restF = restOf(hand, x.cards);
+        s += estimateHands(restF) * 18;
+        s += fragility(restF) * 0.8;
+      }
       return s;
     }
     can.sort(function (a, b) { return cost(a) - cost(b); });

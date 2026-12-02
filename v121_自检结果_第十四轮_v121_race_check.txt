@@ -1,0 +1,49 @@
+  OK 前置：三个客户端都拿到 uid  -> 44031990 / 91426098 / 19779113
+=== A. ★同一条 WS 连接重复 auth 成别人：online 旧映射是否残留（串号）===
+  OK A1 重复 auth 后连接仍可用  -> 已改绑
+  OK A1b 改回自己后 A 连接仍活着  -> closed=False
+  OK ❗A2 发给 B 的私聊没有错投到 A 的连接（online 残留串号）  -> A错收=0（B 此刻离线属预期）
+  OK A3 服务仍 200  -> 200
+=== B. ★隐藏表反复灌：单次 1000 上限，但总量没上限 ===
+  OK B0 拿到 A 的 pid  -> pb6a28c1fa0
+   （friend:add 回执：None）
+   （secret:create 回 rooms=2，首项=[{'rid': 'sk_pb6a28c1fa0_pcd9c5fbe24', 'otherPid': 'pb6a28c1fa0', 'ts': 1796187073152, 'test': False, 'other':）
+  OK B0b 拿到有效 rid（否则 delmsgs 根本不会写隐藏表）  -> sk_pb6a28c1fa0_pcd9c5fbe24
+  OK ❗B1 本次写入的隐藏表被总量封顶（≤20000 键）  -> 本次写入 pid=pc27d6ee3ee 键数=0（存量超2万旧pid=3，访问时自愈）  db +0.00MB / 1.5s
+  OK B2 灌完服务仍 200  -> 200
+=== C. ★loc:report 脏坐标类型：字符串/NaN/Infinity/越界 ===
+  OK C0 合法坐标能落库  -> {'lat': 39.8888, 'lng': 116.2222, 'acc': 10, 'ts': 1796187077091}
+  OK ❗C1 脏坐标全部被拒（期间 0 个新回包，已落库坐标仍合法）  -> 脏坐标回包数=0 已落库={'lat': 39.8888, 'lng': 116.2222, 'acc': 10, 'ts': 1796187077091}
+  OK C2 脏坐标后服务仍 200  -> 200
+=== D. ★多局连续 rematch：_settled 复位后金币会不会重复/漏结算 ===
+  OK D1 建房  -> 514247
+  OK D2 第 1 局产生且只产生 1 个 result  -> result数=1 coins=10010
+  OK D2 第 2 局产生且只产生 1 个 result  -> result数=1 coins=9990
+  OK D2 第 3 局产生且只产生 1 个 result  -> result数=1 coins=9970
+  OK ❗D3 三局金币连续变化（不是恒同值=漏结算，不是异常跳变=重复扣）  -> [10010, 9990, 9970]
+=== E. ★牌局中换身份 reroll：会不会卡桌 / 座位错乱 ===
+  OK E1 已到 play  -> play
+  OK E2 reroll HTTP 成功  -> status=200 b'{"uid":"88725745","token":"06f3bb628d390274bf06e05c","me":{"uid":"88725745","n
+  OK ❗E3 换身份后旧连接操作不报内部错误  -> []
+  OK E4 服务仍 200  -> 200
+=== F. ★game:play 伪造 / 重复 card id ===
+  OK F1 伪造牌 id 被业务拒绝（不报内部错误）  -> {'t': 'err', 'msg': '手牌中没有这些牌'}
+  OK F2 叫分 999 被拒（不报内部错误）  -> {'t': 'err', 'msg': '当前不是叫地主阶段'}
+=== G. ★静态文件路径穿越 ===
+  OK ❗G 穿越 /../server/server.js 不泄露源码  -> status=200 bytes=28032
+  OK ❗G 穿越 /..%2fserver%2fserver.js 不泄露源码  -> status=200 bytes=28032
+  OK ❗G 穿越 /%2e%2e/server/server.js 不泄露源码  -> status=200 bytes=28032
+  OK ❗G 穿越 /shared/../server/server.js 不泄露源码  -> status=200 bytes=28032
+  OK ❗G 穿越 /js/../../server/server.js 不泄露源码  -> status=200 bytes=28032
+=== H. ★fav:list 分页 off 越界 ===
+  OK H fav:list off=-1 不报内部错误  -> None
+  OK H fav:list off=999999 不报内部错误  -> None
+  OK H fav:list off=abc 不报内部错误  -> None
+  OK H 服务仍 200  -> 200
+=== I. ★导出票据并发兑票（同一 ticket 两次同时请求）===
+  OK ❗I 同一 ticket 并发两次只有 1 次成功（一次性）  -> [(403, 0), (200, 44941)]
+=== J. ★单方面加好友 + 建会话后，能否不发 6688 直接 loc:get 查到对方位置 ===
+  OK ❗J 协议层 loc:get 是否完全不校验 6688（界面开关纯前端）  -> loc:res ok=True 有坐标=True —— 事实记录，是否收紧交用户定
+  OK J2 loc:hist 同样只看会话/好友，不看 6688  -> ok=True 条数=2
+
+=== v121 第八轮并发/边界深查: 35 PASS / 0 FAIL ===

@@ -207,7 +207,10 @@ input,textarea{font-family:inherit}
 .shake{animation:shake .4s}
 
 /* ---------- 结算 ---------- */
-.result{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
+/* v121 第十轮：操作栏 #action-zone 的 .acts/.bidwrap 被提到 z73~75（高分辨率适配），
+   结算框原来 z40 会被它压住，「再来一局 / 返回大厅」在 720p / 2K 档点不到。
+   提到 80：高于操作栏 75、快捷语 78，仍低于 modal82 / callui88 / viewer95。 */
+.result{position:absolute;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;
   background:rgba(2,12,9,.78);backdrop-filter:blur(6px);animation:fadein .25s both}
 .result .box{width:78%;max-width:300px;max-height:86vh;padding:14px 16px;border-radius:18px;text-align:center;
   display:flex;flex-direction:column;overflow:hidden;
@@ -248,11 +251,17 @@ input,textarea{font-family:inherit}
 @keyframes floatin{from{opacity:0;transform:translateX(26px) scale(.9)}to{opacity:1;transform:none}}
 @keyframes floatout{to{opacity:0;transform:translateX(18px) scale(.96)}}
 /* 快捷语面板 */
-.quick-panel{position:absolute;right:3%;bottom:16%;width:46%;max-width:230px;z-index:46;
+.quick-panel{position:absolute;right:3%;top:calc(var(--safe-t) + 64px);bottom:auto;width:46%;max-width:230px;z-index:78;
+  /* v121 第九轮：面板原来 bottom:16% + 固定 324px 高，矮屏(720p/853x384)会顶出屏幕，
+     前几项落在 #topbar 区域。注意 #topbar 与牌桌不在同一 stacking context，
+     面板 z-index 再高也压不过顶栏，只能从顶栏下方开始定位。
+     z78 高于 rail / float-layer，仍低于 modal82 / callui88 / viewer95。
+     限高 + 内部滚动，保证任何分辨率下每条快捷语都能滚到并点到。 */
+  max-height:calc(100vh - var(--safe-t) - 76px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   display:flex;flex-direction:column;gap:4px;padding:7px;border-radius:14px;
   background:rgba(6,26,19,.97);border:1px solid rgba(120,220,170,.25);
   box-shadow:0 8px 22px rgba(0,0,0,.5);animation:floatin .18s both}
-.quick-panel .qk{padding:8px 10px;border-radius:10px;font-size:12px;text-align:left;cursor:pointer;
+.quick-panel .qk{flex:0 0 auto;padding:8px 10px;border-radius:10px;font-size:12px;text-align:left;cursor:pointer;
   background:rgba(255,255,255,.07);border:1px solid var(--line);color:#eaf5f0}
 .quick-panel .qk:active{background:rgba(255,255,255,.16)}
 .tablequick{position:absolute;right:8px;bottom:132px;width:52px;height:30px;border-radius:15px;
@@ -547,9 +556,14 @@ body.land .tablevoice{bottom:calc(108px + var(--safe-b) + 8px)}
 .secret .tagline{text-align:center;font-size:10px;color:#5c6b66;letter-spacing:1px;padding:10px}
 
 /* ---------- 通用浮层 ---------- */
-.modal{position:absolute;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(2,12,9,.7);backdrop-filter:blur(4px);animation:fadein .18s both}
+.modal{position:absolute;inset:0;z-index:82;display:flex;align-items:center;justify-content:center;background:rgba(2,12,9,.7);backdrop-filter:blur(4px);animation:fadein .18s both}
 .modal .box{width:80%;max-width:320px;padding:20px;border-radius:20px;background:linear-gradient(180deg,#104536,#0a2c22);
-  border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.55);animation:pop .25s both}
+  border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.55);animation:pop .25s both;
+  /* v121 交叉复查真 bug：原来只限了宽度没限高度。失败态位置弹窗内容很长，
+     横屏 844×390 下实测 box top=-58px / bottom=448px —— 标题被裁、按钮落出屏幕点不到。
+     限到容器高度内并允许内部滚动，居中后上下都不会越界。 */
+  max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch}
 .modal h3{margin:0 0 8px;font-size:16px;color:var(--gold);text-align:center}
 .modal p{margin:0 0 16px;font-size:13px;color:var(--sub);text-align:center;line-height:1.6}
 .modal input{width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line);
@@ -726,7 +740,10 @@ body.land .waitbox .seatsrow .ss .a{width:28px;height:28px}
    旧规则无条件 display:flex!important，把 .hidden{display:none!important} 压掉，
    横屏下 left:14px/right:14px 让它变成全宽带边框的深色矮条，正好横在手牌中部。
    现在：基础 display:none，只有「未隐藏 且 有内容」才渲染；边框和背景也只在那时候给。 */
-.tchat{position:absolute;right:8px;left:52%;bottom:calc(76px + var(--safe-b) + 8px);z-index:20;
+/* v121 第十轮：横屏兜底等档位下面板横跨整宽，底部正好压在 #action-zone(.acts z75) 上，
+   原来 z20 让「发送键」被「出牌」按钮盖住 —— 真用户点发送会误触出牌。
+   提到 78（与快捷语面板同级，低于结算框 80 / modal82），聊天面板打开时输入与发送恒在最上层。 */
+.tchat{position:absolute;right:8px;left:52%;bottom:calc(76px + var(--safe-b) + 8px);z-index:78;
   max-height:52%;display:none;flex-direction:column;border-radius:16px;overflow:hidden;
   background:transparent;border:0;box-shadow:none}
 .tchat:not(.hidden):not(:empty){display:flex!important;flex-direction:column!important;
@@ -975,10 +992,7 @@ body.land .page{padding-bottom:calc(54px + var(--safe-b))}
 }
 
 /* ---------- 好友空间：标题栏里的小圆点（位置开关，刻意做小做淡） ---------- */
-.secret .shead .dotloc{width:15px;height:15px;display:grid;place-items:center;font-size:8px;
-  color:rgba(255,255,255,.16);margin-right:6px;cursor:default;user-select:none;
-  -webkit-tap-highlight-color:transparent;transition:color .2s}
-.secret .shead .dotloc.on{color:rgba(243,201,107,.42);text-shadow:0 0 5px rgba(243,201,107,.3)}
+/* v121：位置上报开关已删除，默认常开、按钮不可见，原 .dotloc 样式一并清理。 */
 
 /* ===================== v3 新增 ===================== */
 
@@ -1091,6 +1105,14 @@ body.force-land #app{
 .selbar .sb-n{flex:1;text-align:center;font-size:12px;color:var(--sub)}
 .selbar .sb-n b{color:var(--gold);font-size:14px}
 .selbar.s{bottom:0}
+/* v101：多选删除时隐藏输入栏，操作条独占底部，不再和 composer 叠在一起。
+   composer 自身 z-index:60，旧版 selbar 46 会被它压住，这是截图里文字重叠的真因。 */
+#thread.sel-mode .composer{display:none!important}
+#thread.sel-mode .msgs{flex:1 1 auto!important;min-height:0!important}
+#thread.sel-mode #selbar{bottom:0;z-index:70}
+/* v121 第九轮：表情面板打开时底部输入栏仍可见可点（面板 z 70，输入栏 76） */
+#thread.emo-open .composer,.secret.emo-open #s-composer{position:relative;z-index:76}
+.citem.sys .st{background:rgba(243,201,107,.15);color:var(--gold)}
 
 /* ---------- 启动页连接诊断 ---------- */
 #boot-diag{margin-top:16px;width:82%;max-width:320px;padding:12px 14px;border-radius:14px;
@@ -1213,33 +1235,15 @@ body.force-land #app{
   background:rgba(0,0,0,.32);border:1px solid rgba(243,201,107,.28)}
 
 /* ==================================================================
-   竖屏（旋转过程中的短暂状态）：保持和横屏完全一致的排布结构 ——
-   底牌在最上、我在最下、左右两个玩家分列两侧，只做等比压缩，不改成上下两行。
-   游戏本身已锁定横屏，这里只是保证旋转瞬间不会错位。
+   v116：打牌界面【没有竖屏版式】。这里不再给 @media(orientation:portrait)
+   写任何 #page-play 排布规则 —— 牌桌永远只有横屏一套代码。
+   手机处于竖屏时由原生锁方向 / CSS force-land 旋转兜底解决，
+   绝不把牌桌改成「上下两行」的竖屏布局。
    ================================================================== */
-@media (orientation:portrait){
-  #page-play .field{padding:0 calc(4px * var(--k,1));gap:calc(4px * var(--k,1))}
-  #page-play .seatleft,#page-play .seatright{max-width:48%}
-  #page-play .seatcol{gap:calc(5px * var(--k,1))}
-  #page-play .seatcol .ts .nm{max-width:calc(78px * var(--k,1))}
-  #page-play .seatcol .pmine{overflow:hidden}
-  #page-play .prow.stack{max-width:100%;overflow:hidden}
-  #page-play .topseats{display:none}
-  #page-play .myplayed{min-height:0}
-}
 /* 空的一行不要占位 */
 #page-play .topseats:empty{display:none}
 
-/* 牌桌朝向切换按钮：默认横屏，点一下切竖屏 */
-/* 竖屏按钮放右上角：原来在右下角，和聊天按钮（tablechat）几乎贴在一起，容易误触 */
-.orientbtn{position:absolute;right:calc(10px + env(safe-area-inset-right,0px));
-  top:calc(6px + var(--safe-t));z-index:26;
-  padding:calc(5px * var(--k,1)) calc(10px * var(--k,1));border-radius:calc(20px * var(--k,1));
-  background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.16);color:var(--txt);
-  font-size:calc(11px * var(--k,1));font-weight:700;cursor:pointer;
-  display:none;align-items:center;gap:calc(4px * var(--k,1))}
-#page-play.on .orientbtn{display:flex}
-.orientbtn:active{background:rgba(0,0,0,.66)}
+/* v116：竖屏切换按钮与样式已整体删除，牌桌只有横屏。 */
 
 /* ==================================================================
    牌桌布局 · 最终覆盖（放最后生效）
@@ -1558,9 +1562,7 @@ body.land .tablerail{bottom:auto}
 .viewer .vbar{bottom:calc(20px + var(--safe-b,0px))!important}
 .viewer .vmsg{bottom:calc(76px + var(--safe-b,0px))!important}
 
-/* ⑤ 竖屏模式去掉：按钮隐藏、牌桌恒定横屏 */
-.orientbtn,.table-portrait,#btn-orient{display:none!important}
-body.table-portrait .table{transform:none!important}
+/* v116：竖屏切换相关 DOM/CSS 已整体删除，牌桌恒定横屏 */
 body.land #page-play{transform:none!important}
 
 /* ⑥ 左上角昵称 / UID 去掉；认输与金币同一行、在金币左侧 */
@@ -1678,8 +1680,7 @@ body.waitroom #action-zone{bottom:calc(var(--safe-b,0px) + 18px)!important}
 /* ⑥ 已读 / 未读 */
 .rd{display:inline-block;margin-left:6px;font-size:10px;opacity:.65;vertical-align:middle}
 .rd.yes{color:var(--jade);opacity:.9}
-/* ⑦ 竖屏切换彻底移除（打牌强制横屏） */
-#btn-orient,.orientbtn{display:none!important}
+/* v116：竖屏切换彻底移除（打牌强制横屏），无残留选择器 */
 
 
 
@@ -2876,3 +2877,823 @@ body.face-on .pc.imgface{
   -webkit-tap-highlight-color:transparent;
 }
 .pc.imgface{will-change:auto}
+
+
+/* ==================================================================
+ * v103：牌桌可读性收口（放在文件最末尾，压过 v44/v74 等所有历史覆盖层）
+ *  ① 叫分常驻标签
+ *  ② 轮次金框：修复「轮到我时没有框」+ 更粗更精致的金色花纹 + 流动金光
+ *  ③ 玩家信息整体缩小、中间区域放大、各家打出的牌更大更清楚
+ * ================================================================== */
+
+/* ---------- ① 叫分 / 竞叫大字，常驻在出牌区 ---------- */
+#app #page-play .pcards .bid-word{
+  display:inline-block!important;color:#ffe9a8!important;font-weight:800!important;
+  font-size:calc(15px * var(--k,1))!important;letter-spacing:.5px!important;
+  padding:calc(2px * var(--k,1)) calc(9px * var(--k,1))!important;
+  border-radius:calc(9px * var(--k,1))!important;
+  background:linear-gradient(180deg,rgba(243,201,107,.26),rgba(243,201,107,.10))!important;
+  border:1px solid rgba(243,201,107,.6)!important;
+  text-shadow:0 1px 2px rgba(0,0,0,.6)!important;white-space:nowrap!important}
+/* 叫分过程中座位侧栏的标签：金色实底，一眼看到谁叫了几分 */
+#app #page-play .ts-i .btagm.live{
+  background:linear-gradient(180deg,#f3c96b,#c9962f)!important;
+  border-color:#ffe9a8!important;color:#3a2600!important;font-weight:800!important}
+#app #page-play .ts-i .btagm.live.dbl{
+  background:linear-gradient(180deg,#f08a7a,#c94a3a)!important;
+  border-color:#ffc0b4!important;color:#fff!important}
+
+/* ---------- ② 轮次金框 ----------
+ * 真 bug：v74 的 .myinfo.act 被后面
+ *   #app #page-play .myinfo{box-shadow:none!important}
+ * 压掉（双 id 优先级），所以轮到我出牌时我方完全没有金框。
+ * 这里用同样的双 id 前缀 + .act 收口，左右两家与我方统一生效。 */
+/* 注意：.myinfo 在 v44 覆盖层里是 position:absolute + left:1% + top:55%，
+   【绝不能】给它加 position:relative，否则会被拉回文档流、挤到屏幕外。
+   只有左右座位的 .ts 需要 relative 来承载 ::before / ::after 伪元素。 */
+#app #page-play .seatcol .ts.act{position:relative!important}
+#app #page-play .seatcol .ts.act,
+#app #page-play .myinfo.act{
+  box-sizing:border-box!important;
+  border:calc(3px * var(--k,1)) solid transparent!important;
+  border-radius:calc(13px * var(--k,1))!important;
+  padding:calc(3px * var(--k,1)) calc(6px * var(--k,1))!important;
+  background:
+    linear-gradient(135deg,rgba(9,40,30,.96),rgba(4,26,20,.96)) padding-box,
+    linear-gradient(115deg,#7a4a0d 0%,#e8b74e 16%,#fff3c4 30%,#f3c96b 46%,#b8801f 62%,#fff0b8 78%,#f3c96b 92%,#7a4a0d 100%) border-box!important;
+  background-size:100% 100%,280% 100%!important;
+  animation:ddzGoldFlow 2.6s linear infinite!important;
+  box-shadow:
+    0 0 calc(12px * var(--k,1)) rgba(243,201,107,.78),
+    0 0 calc(26px * var(--k,1)) rgba(243,201,107,.30),
+    inset 0 0 calc(10px * var(--k,1)) rgba(243,201,107,.22)!important;
+  overflow:visible!important;z-index:33!important}
+/* 内圈细金线：形成双层描边的「花纹」层次 */
+#app #page-play .seatcol .ts.act::before,
+#app #page-play .myinfo.act::before{
+  content:''!important;position:absolute!important;
+  inset:calc(2px * var(--k,1))!important;
+  border-radius:calc(9px * var(--k,1))!important;
+  border:1px dashed rgba(243,201,107,.62)!important;
+  pointer-events:none!important;z-index:1!important}
+/* 流动金光：一道高光沿边框内侧反复扫过 */
+#app #page-play .seatcol .ts.act::after,
+#app #page-play .myinfo.act::after{
+  content:''!important;position:absolute!important;inset:0!important;
+  border-radius:inherit!important;pointer-events:none!important;z-index:2!important;
+  background:linear-gradient(105deg,transparent 34%,rgba(255,246,200,.30) 46%,
+      rgba(255,255,255,.60) 50%,rgba(255,246,200,.30) 54%,transparent 66%)!important;
+  background-size:240% 100%!important;
+  animation:ddzGoldSweep 2.4s ease-in-out infinite!important;
+  mix-blend-mode:screen!important}
+@keyframes ddzGoldFlow{from{background-position:0 0,0 0}to{background-position:0 0,280% 0}}
+@keyframes ddzGoldSweep{0%{background-position:160% 0}65%,100%{background-position:-90% 0}}
+
+/* ---------- ③ 玩家信息整体缩小 ---------- */
+#app #page-play .seatcol .ts .nm,
+#app #page-play .myinfo .nm{font-size:11px!important;line-height:1.25!important;
+  max-width:84px!important}
+#app #page-play .seatcol .ts .cnt,
+#app #page-play .myinfo .cnt{font-size:10px!important;font-weight:600!important;
+  letter-spacing:0!important;color:#ffdf8c!important;line-height:1.2!important;
+  padding:0!important;margin-top:1px!important}
+#app #page-play .seatcol .ts .rl,
+#app #page-play .myinfo .rl{font-size:9px!important;padding:1px 5px!important;
+  margin-left:3px!important;line-height:1.3!important}
+#app #page-play .ts-i .btagm{font-size:10px!important;padding:1px 5px!important;
+  margin-top:2px!important;line-height:1.3!important}
+#app #page-play .seatcol .ts .clock,
+#app #page-play .seatcol .ts .clock b{width:20px!important;height:20px!important}
+#app #page-play .seatcol .ts .clock b{width:16px!important;height:16px!important}
+#app #page-play .myinfo .mult{font-size:9px!important;padding:1px 6px!important}
+#app #page-play .seatcol .ts-i{gap:1px!important}
+#app #page-play .seatcol .ts{gap:calc(3px * var(--k,1))!important}
+
+/* ---------- ③ 左右座位收窄 → 中间区域更大 ---------- */
+#app #page-play .seatleft,
+#app #page-play .seatright{max-width:36%!important}
+#app #page-play .seatcol .ts .nm{max-width:78px!important}
+#app #page-play .mid{flex:1 1 auto!important;min-width:0!important}
+#app #page-play .played{min-height:calc(58px * var(--k,1))!important;
+  padding:0 calc(2px * var(--k,1))!important}
+#app #page-play .myplayed{min-height:calc(46px * var(--k,1))!important;
+  padding:0 calc(6px * var(--k,1))!important}
+
+/* ---------- ③ 各家打出的牌更大更清楚 ----------
+ * 真 bug：历史覆盖层里有两条
+ *   width:calc(44px*var(--k,1))!important; height:calc(62px*var(--k,1))!important;
+ *   transform:none!important
+ * 把尺寸【硬编码写死】了，只改 --card-w 变量根本压不过 width。
+ * 所以必须连 width / height 一起显式锁定，牌才会真的变大。
+ * 原：44×62（无缩放）；新：56×80（无缩放），宽 +27%、面积 +65%。
+ * .pc .rk/.su/.ctr 都按 --card-h 比例算，数字与花色同比变大。 */
+#app #page-play .played .pc,
+#app #page-play .pcards .pc,
+#app #page-play .myplayed .pc{
+  --card-w:calc(56px * var(--k,1))!important;
+  --card-h:calc(80px * var(--k,1))!important;
+  width:calc(56px * var(--k,1))!important;
+  height:calc(80px * var(--k,1))!important;
+  transform:none!important;flex:0 0 auto!important}
+/* 容器给足高度并允许溢出，放大后的牌不会被 overflow-y:hidden 裁掉 */
+#app #page-play .played,
+#app #page-play .pcards,
+#app #page-play .myplayed,
+#app #page-play .pmine{overflow:visible!important}
+#app #page-play .played{min-height:calc(86px * var(--k,1))!important}
+#app #page-play .myplayed{min-height:calc(58px * var(--k,1))!important}
+/* 叠放间距跟着牌宽走，牌多时仍自动压紧，不会撑破牌桌 */
+#app #page-play .prow.stack .pc{margin-left:calc(var(--card-w,56px) * var(--ovr,-0.5))!important}
+/* 自定义牌面雪碧图按比例铺满放大后的牌 */
+#app #page-play .played .pc.imgface,
+#app #page-play .pcards .pc.imgface,
+#app #page-play .myplayed .pc.imgface{background-size:1300% 500%!important}
+/* ==================================================================
+ * v111：定稿效果图第 2 轮（B 方案）
+ *   ① 服务端 game 消息下发 auto 数组 → 三家都能挂「托管中」标（需重启服务）
+ *   ② 标识内叫分/加倍：文字 = 昵称色（按身份），数字 = 农民剩张数数字色（金色）
+ *   ③ 地主剩张数数字也改金色，与农民一致
+ *   ④ 托管中不显示秒数（与秒数互斥，v110 已实现，本轮复验）
+ *   ⑤ 秒数圆框借「出牌区叫几分」金框标的颜色样式，但保持 50% 圆形；
+ *      与标识间距 6px → 10px，再远一点点（托管标共用同一变量，同位外移）
+ *   保留 v104 清场 / v108 八条 / v109 三条 / v110 六条
+ * ================================================================== */
+:root{
+  --v-blk-w:104px; --v-blk-h:58px; --v-left-w:68px;
+  /* 比例系数（全部乘 --v-blk-h 与 --k，天然随分辨率动态变化） */
+  --r-txt:.2414;    /* 昵称 / 叫分加倍 = 14px @58 */
+  --r-cv:.345;      /* 剩张数大数字 = 20px @58（⑧ 三家统一微调） */
+  --r-cu:.165;      /* 「剩 / 张」 = 9.6px */
+  --r-ico:.38;      /* 水印图标 = 22px */
+  --r-role:.12;     /* 身份小字 = 7px */
+  --r-bid:.259;     /* 出牌区金框叫分标 = 15px */
+  --v-pad:5px; --v-gap:6px; --v-line-h:1.2;
+  --v-font:"WenQuanYi Micro Hei","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --v-txt-lord:#2a1a04; --v-sub-lord:#4a3008;
+  --v-txt-farm:#06301f; --v-sub-farm:#0d3d28;
+  /* v110②：出牌区「叫几分」那个字的颜色（.bid-word 的 color），
+     下面四处统一引用它，改一处即可全改 */
+  --v-bid-color:#ffe9a8;
+  --v-bid-border:rgba(243,201,107,.72);
+  --v-bid-bg:linear-gradient(180deg,rgba(243,201,107,.26),rgba(243,201,107,.10));
+  --v-cv-farm:var(--v-bid-color);   /* 农民剩余张数数字 → 叫分金色 */
+  --v-cv-farm-old:#b8912c;          /* 保留 v109 第 3 版旧值备查 */
+  /* ③ 剩余秒数：字号同样与块高比例绑定，换分辨率动态变化 */
+  --r-clk:.414;        /* v110①：锁定版本 3 → 58 × .414 = 24px */
+  --v-clk-d:38px;      /* 圆直径 38px（版本 3） */
+  --v-clk-gap:10px;    /* v111⑤：圆框离标识再远一点点（6→10），托管标共用 */
+  --v-clk-color:var(--v-bid-color);  /* v110② 秒数改叫分金色 */
+  --v-clk-bg:var(--v-bid-bg);   /* v111⑤：改用叫分金框标的金色渐变底 */
+  --v-clk-bd:1px;      /* v111⑤：与叫分金框标同款 1px 金边 */
+  --v-clk-radius:50%;
+  --v-clk-glow:0 0 calc(var(--v-blk-h) * .12 * var(--k,1)) rgba(243,201,107,.35); /* 同叫分金框标 */
+  --v-clk-stroke:0px;
+  --v-auto-fs:.259;   /* 托管中 = 58 × .259 = 15px，与金框标同字号 */
+  --v-bg-lord:linear-gradient(135deg,rgba(255,214,120,.62),rgba(176,116,24,.46));
+  --v-bg-farm:linear-gradient(135deg,rgba(126,228,166,.56),rgba(34,122,80,.42));
+  --v-ico-op:.38; --v-ico-blend:overlay;
+  /* ⑤ 农民竖线 = 第 5 版原样；地主竖线 = 第 6 版金色发光 */
+  --v-rule-w:1px;
+  --v-rule-farm:rgba(90,60,10,.42);
+  --v-rule-lord:rgba(255,226,140,.92);
+  --v-rule-lord-sh:0 0 calc(5px * var(--k,1)) rgba(255,214,120,.75);
+  --v-fr-lord:linear-gradient(115deg,#8a5410 0%,#ffd97a 14%,#fff6d6 30%,#f0be55 46%,#a86f18 62%,#fff0b8 78%,#e8c268 92%,#8a5410 100%);
+  --v-fr-farm:linear-gradient(115deg,#2f6b42 0%,#a8ecbe 14%,#f2ffe0 30%,#7fd6a0 46%,#3d8a5c 62%,#eaffd6 78%,#9fe0b0 92%,#2f6b42 100%);
+  --v-in-lord:rgba(255,235,170,.75); --v-in-farm:rgba(160,240,190,.75);
+  --v-gl-lord:rgba(255,214,120,.9); --v-gl-farm:rgba(140,230,175,.72);
+  --v-border:3px; --v-speed:2.5s; --v-r:10px;
+  --v-cw:62px; --v-ch:88px;
+}
+/* v110：本轮不再分十版；所有 ?skin=N 都指向这一套定稿值。
+   URL 参数与切换条保留（点上不会报错、也不会有视觉差异），
+   正式包可直接收敛掉。 */
+
+/* ---------- 信息块：定宽定高，三家统一 ---------- */
+/* v109①/②：三家统一 display:block，清掉 .myinfo 基础 flex 的
+   align-items:flex-start / gap:6px 与 .ts 的 align-items:center / gap:3px
+   差异 —— 那正是我方昵称偏上 2.5px 的根因。
+   v109②：三家（含 act）统一 3px【透明】边框 + 统一 padding，
+   act 时不再被历史规则改成 3px 6px，内容盒完全一致，17 不溢出。 */
+#app #page-play .seatcol .ts,
+#app #page-play .myinfo{
+  display:block!important;gap:0!important;align-items:stretch!important;
+  border:var(--v-border) solid transparent!important;
+  position:relative!important;isolation:isolate!important;
+  box-sizing:border-box!important;
+  width:calc(var(--v-blk-w) * var(--k,1))!important;
+  min-width:calc(var(--v-blk-w) * var(--k,1))!important;
+  max-width:calc(var(--v-blk-w) * var(--k,1))!important;
+  height:calc(var(--v-blk-h) * var(--k,1))!important;
+  min-height:0!important;
+  /* ⑧ 左内边距归零；右内边距也统一压到 0，
+     原来右家被基础 CSS 覆盖成左右各 6px，把「17」挤出屏幕 3px */
+  padding:calc(var(--v-pad) * var(--k,1)) 0
+          calc(var(--v-pad) * var(--k,1)) 0!important;
+  border-radius:calc(var(--v-r) * var(--k,1))!important;
+  overflow:visible!important;flex:0 0 auto!important}
+/* 右侧座位的基础 CSS 会改 padding，用同构高特异性压住，保证三家一致 */
+#app #page-play .seatcol.right .ts.seatcol .ts,
+#app #page-play .seatcol.right .ts{
+  padding:calc(var(--v-pad) * var(--k,1)) 0
+          calc(var(--v-pad) * var(--k,1)) 0!important}
+/* .myinfo 历史是 absolute + left:1% + top:55%，只保留定位，尺寸与 .ts 完全一致 */
+#app #page-play .myinfo.myinfo{position:absolute!important}
+#app #page-play .seatcol .ts.is-lord,
+#app #page-play .myinfo.is-lord{
+  background:var(--v-bg-lord) border-box!important;
+  box-shadow:inset 0 0 0 1px rgba(255,235,170,.42),0 2px 8px rgba(0,0,0,.4)!important}
+#app #page-play .seatcol .ts.is-farmer,
+#app #page-play .myinfo.is-farmer{
+  background:var(--v-bg-farm) border-box!important;
+  box-shadow:inset 0 0 0 1px rgba(170,245,200,.38),0 2px 8px rgba(0,0,0,.4)!important}
+
+/* 头像缩到左下角淡装饰，三家一致 */
+#app #page-play .seatcol .ts .av,
+#app #page-play .myinfo .av{
+  width:calc(var(--v-blk-h) * .17 * var(--k,1))!important;
+  height:calc(var(--v-blk-h) * .17 * var(--k,1))!important;
+  flex:0 0 auto!important;position:absolute!important;
+  left:calc(2px * var(--k,1))!important;bottom:calc(2px * var(--k,1))!important;
+  top:auto!important;opacity:.4!important;z-index:2!important}
+#app #page-play .seatcol .ts .av svg,
+#app #page-play .myinfo .av svg{width:100%!important;height:100%!important}
+
+/* ---------- ⑤ 分隔竖线：农民第5版原样 / 地主第6版金色发光 ---------- */
+#app #page-play .ts-rule{
+  position:absolute!important;z-index:1!important;pointer-events:none!important;
+  left:calc(var(--v-left-w) * var(--k,1))!important;
+  top:calc(3px * var(--k,1))!important;bottom:calc(3px * var(--k,1))!important;
+  width:var(--v-rule-w)!important;
+  background:var(--v-rule-farm)!important;
+  box-shadow:none!important;border-radius:2px!important}
+#app #page-play .seatcol .ts.is-lord .ts-rule,
+#app #page-play .myinfo.is-lord .ts-rule{
+  background:var(--v-rule-lord)!important;
+  box-shadow:var(--v-rule-lord-sh)!important}
+
+/* ---------- 底色水印（比例绑定） ---------- */
+#app #page-play .role-bg{
+  position:absolute!important;inset:0!important;
+  border-radius:inherit!important;pointer-events:none!important;
+  z-index:0!important;overflow:hidden!important;
+  display:flex!important;align-items:flex-end!important;
+  justify-content:center!important;gap:calc(1px * var(--k,1))!important;
+  padding:0 0 calc(1px * var(--k,1)) 0!important;
+  background:linear-gradient(90deg,rgba(2,18,12,.08) 0%,transparent 70%)!important}
+#app #page-play .role-bg .role-ico{
+  font-size:calc(var(--v-blk-h) * var(--r-ico) * var(--k,1))!important;
+  line-height:1!important;opacity:var(--v-ico-op)!important;
+  mix-blend-mode:var(--v-ico-blend)!important;
+  text-shadow:0 1px 0 rgba(255,255,255,.4),0 0 8px rgba(255,235,170,.35)!important;
+  filter:saturate(.85)!important;white-space:nowrap!important}
+#app #page-play .role-bg .role-tx{
+  font-size:calc(var(--v-blk-h) * var(--r-role) * var(--k,1))!important;
+  font-weight:800!important;letter-spacing:0!important;opacity:.5!important;
+  white-space:nowrap!important;writing-mode:horizontal-tb!important}
+#app #page-play .role-bg.lord .role-tx{color:#6b4708!important}
+#app #page-play .role-bg.farmer .role-tx{color:#0d4a30!important}
+
+/* ---------- 左区（最左 → 竖线）：两行水平居中且中心对齐 ---------- */
+#app #page-play .ts-i.ts-i.ts-i{
+  display:flex!important;flex-direction:row!important;
+  align-items:center!important;
+  gap:calc(var(--v-gap) * var(--k,1))!important;
+  position:relative!important;z-index:2!important;box-sizing:border-box!important;
+  height:100%!important;width:100%!important;min-height:0!important;
+  padding-left:0!important;padding-right:0!important;min-width:0!important}
+#app #page-play .ts-lines.ts-lines{
+  display:flex!important;flex-direction:column!important;
+  align-items:center!important;justify-content:center!important;
+  gap:calc(2px * var(--k,1))!important;
+  width:calc(var(--v-left-w) * var(--k,1))!important;
+  min-width:calc(var(--v-left-w) * var(--k,1))!important;
+  max-width:calc(var(--v-left-w) * var(--k,1))!important;
+  flex:0 0 auto!important;min-height:0!important;text-align:center!important}
+#app #page-play .ts-main.ts-main{
+  display:block!important;width:100%!important;min-width:0!important;
+  min-height:0!important;text-align:center!important}
+#app #page-play .ts-side.ts-side{
+  display:block!important;width:100%!important;min-width:0!important;
+  min-height:calc(var(--v-blk-h) * .24 * var(--k,1))!important;height:auto!important;
+  font-family:var(--v-font)!important;font-weight:800!important;
+  line-height:var(--v-line-h)!important;text-align:center!important;overflow:visible!important;
+  padding:0!important;margin:0!important;background:transparent!important;
+  border:0!important;box-shadow:none!important}
+
+/* ② 昵称 / 叫分加倍：同一字体、同一【比例绑定】字号（基准 14px） */
+#app #page-play .seatcol .ts .nm,
+#app #page-play .myinfo .nm{
+  display:block!important;width:100%!important;
+  font-family:var(--v-font)!important;
+  font-size:calc(var(--v-blk-h) * var(--r-txt) * var(--k,1))!important;
+  font-weight:800!important;line-height:var(--v-line-h)!important;
+  letter-spacing:0!important;max-width:none!important;
+  text-align:center!important;white-space:nowrap!important;overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+  border-radius:0!important;padding:0!important;margin:0!important;
+  min-height:0!important;height:auto!important}
+#app #page-play .ts-i .btagm{
+  font-family:var(--v-font)!important;
+  font-size:calc(var(--v-blk-h) * var(--r-txt) * var(--k,1))!important;
+  font-weight:800!important;line-height:var(--v-line-h)!important;
+  padding:0!important;margin:0!important;max-width:100%!important;
+  display:inline-block!important;text-align:center!important;
+  min-height:0!important;height:auto!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+  border-radius:0!important}
+/* 叫分阶段标识内是空白：占位也要不可见且不挡布局 */
+#app #page-play .ts-i .btagm.blank{opacity:0!important}
+#app #page-play .ts-side,#app #page-play .ts-main,#app #page-play .ts-lines{background:transparent!important}
+
+/* ---------- 右区：剩张数竖排（字号同样比例绑定） ---------- */
+#app #page-play .cnt.cnt.cnt{
+  flex:0 0 auto!important;align-self:center!important;min-height:0!important;
+  display:flex!important;flex-direction:column!important;
+  align-items:center!important;justify-content:center!important;text-align:center!important;
+  gap:0!important;white-space:nowrap!important;line-height:1.05!important;
+  position:relative!important;z-index:2!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+  padding:0!important;margin:0!important;font-family:var(--v-font)!important}
+#app #page-play .cnt .cn,
+#app #page-play .cnt .cu{
+  font-size:calc(var(--v-blk-h) * var(--r-cu) * var(--k,1))!important;
+  font-weight:700!important;line-height:1.1!important}
+#app #page-play .cnt .cv{
+  font-size:calc(var(--v-blk-h) * var(--r-cv) * var(--k,1))!important;
+  font-weight:900!important;line-height:1!important;
+  font-variant-numeric:tabular-nums!important}
+#app #page-play .cnt.plain{
+  display:block!important;
+  font-size:calc(var(--v-blk-h) * var(--r-txt) * var(--k,1))!important;
+  max-width:calc(var(--v-blk-w) * .42 * var(--k,1))!important;
+  white-space:normal!important;text-align:center!important}
+
+/* ---------- 文字配色 ---------- */
+#app #page-play .ts.is-lord .nm,
+#app #page-play .ts.is-lord .ts-i .btagm,
+#app #page-play .myinfo.is-lord .nm,
+#app #page-play .myinfo.is-lord .ts-i .btagm{color:var(--v-txt-lord)!important}
+#app #page-play .ts.is-lord .cnt,
+#app #page-play .ts.is-lord .cnt .cn,
+#app #page-play .ts.is-lord .cnt .cv,
+#app #page-play .ts.is-lord .cnt .cu,
+#app #page-play .myinfo.is-lord .cnt,
+#app #page-play .myinfo.is-lord .cnt .cn,
+#app #page-play .myinfo.is-lord .cnt .cv,
+#app #page-play .myinfo.is-lord .cnt .cu{color:var(--v-sub-lord)!important}
+#app #page-play .ts.is-farmer .nm,
+#app #page-play .ts.is-farmer .ts-i .btagm,
+#app #page-play .myinfo.is-farmer .nm,
+#app #page-play .myinfo.is-farmer .ts-i .btagm{color:var(--v-txt-farm)!important}
+#app #page-play .ts.is-farmer .cnt,
+#app #page-play .ts.is-farmer .cnt .cn,
+#app #page-play .ts.is-farmer .cnt .cu,
+#app #page-play .myinfo.is-farmer .cnt,
+#app #page-play .myinfo.is-farmer .cnt .cn,
+#app #page-play .myinfo.is-farmer .cnt .cu{color:var(--v-sub-farm)!important}
+/* ⑦ 农民标识里【数字】用暗金色（双 class 提特异性，压过上面的通用规则） */
+#app #page-play .ts.is-farmer .cnt .cv.cv,
+#app #page-play .myinfo.is-farmer .cnt .cv.cv{
+  color:var(--v-cv-farm)!important;
+  text-shadow:0 1px 2px rgba(0,0,0,.6)!important}
+#app #page-play .ts.is-lord .nm,
+#app #page-play .ts.is-lord .ts-i .btagm,
+#app #page-play .ts.is-lord .cnt *{
+  -webkit-text-stroke:0!important;text-shadow:0 1px 0 rgba(255,245,210,.28)!important}
+
+/* ---------- ⑥ 出牌区：只留一个金色框叫分标，三家共用 ---------- */
+#app #page-play .pcards .bid-word,
+#app #page-play .myplayed .bid-word{
+  display:inline-block!important;color:#ffe9a8!important;font-weight:800!important;
+  font-family:var(--v-font)!important;
+  font-size:calc(var(--v-blk-h) * var(--r-bid) * var(--k,1))!important;
+  letter-spacing:.5px!important;
+  padding:calc(var(--v-blk-h) * .034 * var(--k,1)) calc(var(--v-blk-h) * .155 * var(--k,1))!important;
+  border-radius:calc(var(--v-blk-h) * .155 * var(--k,1))!important;
+  background:linear-gradient(180deg,rgba(243,201,107,.26),rgba(243,201,107,.10))!important;
+  border:calc(var(--v-blk-h) * .017 * var(--k,1)) solid rgba(243,201,107,.72)!important;
+  box-shadow:0 0 calc(var(--v-blk-h) * .12 * var(--k,1)) rgba(243,201,107,.35)!important;
+  text-shadow:0 1px 2px rgba(0,0,0,.6)!important;white-space:nowrap!important}
+/* 标识内不许再出现橙色实底条（叫分阶段已空白，打牌阶段是纯文字） */
+#app #page-play .ts-i .btagm.live,
+#app #page-play .ts-i .btagm.dbl{
+  background:transparent!important;border:0!important;box-shadow:none!important}
+
+/* ---------- 其余 ---------- */
+#app #page-play .myinfo .mult,
+#app #page-play .myinfo .sp{display:none!important}
+/* ---------- v109③ 剩余秒数：金色大字 / 侧置 / 与标识整体上下居中 ---------- */
+#app #page-play .seatcol .ts .clock,
+#app #page-play .myinfo .clock{
+  position:absolute!important;z-index:60!important;pointer-events:none!important;
+  top:50%!important;bottom:auto!important;transform:translateY(-50%)!important;
+  width:calc(var(--v-clk-d) * var(--k,1))!important;
+  height:calc(var(--v-clk-d) * var(--k,1))!important;
+  border-radius:var(--v-clk-radius)!important;
+  display:grid!important;place-items:center!important;
+  background:var(--v-clk-bg)!important;
+  /* v111⑤：边框色也用叫分金框标的 .72 金边色（不是字色） */
+  border:var(--v-clk-bd) solid var(--v-bid-border)!important;
+  box-shadow:var(--v-clk-glow)!important;
+  font-family:var(--v-font)!important;font-weight:900!important;
+  line-height:1!important;overflow:visible!important}
+/* 左上玩家 + 我方：秒数在标识【右侧】 */
+#app #page-play .seatcol.left .ts .clock,
+#app #page-play .myinfo .clock{
+  left:calc(100% + var(--v-clk-gap) * var(--k,1))!important;right:auto!important}
+/* 右上玩家：秒数在标识【左侧】（放右侧会出屏幕） */
+#app #page-play .seatcol.right .ts .clock{
+  left:auto!important;
+  right:calc(100% + var(--v-clk-gap) * var(--k,1))!important}
+#app #page-play .seatcol .ts .clock b,
+#app #page-play .myinfo .clock b{
+  width:100%!important;height:100%!important;
+  display:grid!important;place-items:center!important;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  color:var(--v-clk-color)!important;
+  font-family:var(--v-font)!important;font-weight:900!important;
+  font-size:calc(var(--v-blk-h) * var(--r-clk) * var(--k,1))!important;
+  line-height:1!important;font-variant-numeric:tabular-nums!important;
+  /* v111⑤：金色字压在金色渐变底上，用多层深色投影托清楚；
+     与叫分金框标一样用深投影，字色仍是 #ffe9a8 没改 */
+  text-shadow:0 1px 2px rgba(0,0,0,.9),
+              0 0 4px rgba(0,0,0,.8),
+              0 0 2px rgba(8,28,14,.95)!important;
+  -webkit-text-stroke:var(--v-clk-stroke) rgba(2,32,20,.9);
+  white-space:nowrap!important}
+
+#app #page-play .seatleft,
+#app #page-play .seatright{max-width:31%!important}
+#app #page-play .seatcol .pmine{flex:1 1 auto!important;min-width:0!important;overflow:visible!important}
+
+/* ---------- 双层金绿流光框（按身份分色） ---------- */
+#app #page-play .seatcol .ts.act,
+#app #page-play .myinfo.act,
+#app #page-play .seatcol .ts.act.ts,
+#app #page-play .myinfo.act.myinfo{
+  display:block!important;gap:0!important;align-items:stretch!important;
+  box-sizing:border-box!important;
+  border:var(--v-border) solid transparent!important;
+  /* 与非 act 完全相同的 padding：act 不再挤压内容盒，17 位置不变 */
+  padding:calc(var(--v-pad) * var(--k,1)) 0
+          calc(var(--v-pad) * var(--k,1)) 0!important;
+  border-radius:calc(var(--v-r) * var(--k,1))!important;
+  background-size:100% 100%,280% 100%!important;
+  animation:ddzGoldFlow var(--v-speed) linear infinite!important;
+  overflow:visible!important;z-index:33!important}
+#app #page-play .seatcol .ts.act.is-lord,
+#app #page-play .myinfo.act.is-lord{
+  background:var(--v-bg-lord) padding-box,var(--v-fr-lord) border-box!important;
+  box-shadow:0 0 calc(12px * var(--k,1)) var(--v-gl-lord),
+    0 0 calc(26px * var(--k,1)) rgba(243,201,107,.3),
+    inset 0 0 calc(10px * var(--k,1)) rgba(255,225,140,.22)!important}
+#app #page-play .seatcol .ts.act.is-farmer,
+#app #page-play .myinfo.act.is-farmer{
+  background:var(--v-bg-farm) padding-box,var(--v-fr-farm) border-box!important;
+  box-shadow:0 0 calc(12px * var(--k,1)) var(--v-gl-farm),
+    0 0 calc(26px * var(--k,1)) rgba(130,220,160,.26),
+    inset 0 0 calc(10px * var(--k,1)) rgba(130,220,160,.2)!important}
+#app #page-play .seatcol .ts.act::before,
+#app #page-play .myinfo.act::before{
+  content:''!important;position:absolute!important;
+  inset:calc(2px * var(--k,1))!important;
+  border-radius:calc(var(--v-r) * .7)!important;
+  border:1px dashed var(--v-in-lord)!important;
+  pointer-events:none!important;z-index:1!important}
+#app #page-play .seatcol .ts.act.is-farmer::before,
+#app #page-play .myinfo.act.is-farmer::before{border-color:var(--v-in-farm)!important}
+#app #page-play .seatcol .ts.act::after,
+#app #page-play .myinfo.act::after{
+  content:''!important;position:absolute!important;inset:0!important;
+  border-radius:inherit!important;pointer-events:none!important;z-index:3!important;
+  background:linear-gradient(105deg,transparent 34%,rgba(255,246,200,.55) 48%,
+      rgba(255,255,255,.6) 50%,rgba(255,246,200,.55) 52%,transparent 66%)!important;
+  background-size:240% 100%!important;
+  animation:ddzGoldSweep calc(var(--v-speed) * .92) ease-in-out infinite!important;
+  mix-blend-mode:screen!important}
+@keyframes ddzGoldFlow{from{background-position:0 0,0 0}to{background-position:0 0,280% 0}}
+@keyframes ddzGoldSweep{0%{background-position:160% 0}65%,100%{background-position:-90% 0}}
+
+/* ---------- 出的牌保持放大 ---------- */
+#app #page-play .played .pc,
+#app #page-play .pcards .pc,
+#app #page-play .myplayed .pc{
+  --card-w:calc(var(--v-cw) * var(--k,1))!important;
+  --card-h:calc(var(--v-ch) * var(--k,1))!important;
+  width:calc(var(--v-cw) * var(--k,1))!important;
+  height:calc(var(--v-ch) * var(--k,1))!important;
+  transform:none!important;flex:0 0 auto!important}
+#app #page-play .played{min-height:calc(var(--v-ch) + 6px)!important}
+#app #page-play .myplayed{min-height:calc(var(--v-ch) + 2px)!important}
+#app #page-play .played,#app #page-play .pcards,
+#app #page-play .myplayed,#app #page-play .pmine{overflow:visible!important}
+#app #page-play .prow.stack .pc{margin-left:calc(var(--v-cw) * var(--ovr,-0.5))!important}
+
+/* v121：V4 定稿，十版切换条样式已删除。 */
+
+/* v109 兜底：历史层里 .myinfo / .myinfo.act 的 flex 属性全部清零，
+   三家块内部坐标系完全一致（昵称与 17 的位置不再因轮到谁而漂移） */
+#app #page-play .myinfo.myinfo,
+#app #page-play .myinfo.act.myinfo,
+#app #page-play .seatcol .ts.ts,
+#app #page-play .seatcol .ts.act.ts{
+  display:block!important;gap:0!important;align-items:stretch!important;
+  justify-content:normal!important;
+  padding:calc(var(--v-pad) * var(--k,1)) 0
+          calc(var(--v-pad) * var(--k,1)) 0!important;
+  border:var(--v-border) solid transparent!important}
+
+/* ---------- v109① 三家 .btagm 强制同值（压过 myinfo 专属历史规则） ---------- */
+#app #page-play .seatcol .ts .ts-i .ts-side .btagm.btagm,
+#app #page-play .myinfo .ts-i .ts-side .btagm.btagm{
+  display:inline-block!important;
+  font-family:var(--v-font)!important;
+  font-size:calc(var(--v-blk-h) * var(--r-txt) * var(--k,1))!important;
+  font-weight:800!important;line-height:var(--v-line-h)!important;
+  width:auto!important;max-width:100%!important;
+  height:auto!important;min-height:0!important;
+  padding:0!important;margin:0!important;
+  border:0!important;border-radius:0!important;
+  background:transparent!important;box-shadow:none!important;
+  color:inherit!important;white-space:nowrap!important;
+  align-self:auto!important;flex:0 0 auto!important;
+  text-align:center!important;vertical-align:baseline!important}
+#app #page-play .seatcol .ts .ts-i .ts-side .btagm.blank.btagm,
+#app #page-play .myinfo .ts-i .ts-side .btagm.blank.btagm{opacity:0!important}
+
+/* ---------- v111② 标识内叫分/加倍：文字 = 昵称色，数字 = 农民数字色 ----------
+   「不叫」「叫」「分」「加倍」「减」「张」这些字用【昵称那个字体颜色】
+   （按身份：地主 #2a1a04 / 农民 #06301f，与 .nm 同一个变量）；
+   「叫 N 分」「减 N 张」里的数字 N 用【农民剩张数数字的颜色】= #ffe9a8。
+   文案在 game.js 的 bidTag 里已拆成 .bt / .bn 两类。 */
+#app #page-play .seatcol .ts.is-lord .ts-i .ts-side .btagm.btagm,
+#app #page-play .myinfo.is-lord .ts-i .ts-side .btagm.btagm{
+  color:var(--v-txt-lord)!important;
+  text-shadow:0 1px 0 rgba(255,245,210,.28)!important}
+#app #page-play .seatcol .ts.is-farmer .ts-i .ts-side .btagm.btagm,
+#app #page-play .myinfo.is-farmer .ts-i .ts-side .btagm.btagm{
+  color:var(--v-txt-farm)!important;
+  text-shadow:none!important}
+/* 文字段显式锁昵称色（双 class 提特异性，压过历史层的橙色 / 金色规则） */
+#app #page-play .seatcol .ts.is-lord .ts-i .ts-side .btagm.btagm .bt.bt,
+#app #page-play .myinfo.is-lord .ts-i .ts-side .btagm.btagm .bt.bt{
+  color:var(--v-txt-lord)!important}
+#app #page-play .seatcol .ts.is-farmer .ts-i .ts-side .btagm.btagm .bt.bt,
+#app #page-play .myinfo.is-farmer .ts-i .ts-side .btagm.btagm .bt.bt{
+  color:var(--v-txt-farm)!important}
+/* 数字段 = 农民剩张数数字色（金色）；浅金压在金底上加深投影托清楚 */
+#app #page-play .seatcol .ts .ts-i .ts-side .btagm.btagm .bn.bn,
+#app #page-play .myinfo .ts-i .ts-side .btagm.btagm .bn.bn{
+  color:var(--v-bid-color)!important;font-weight:900!important;
+  text-shadow:0 1px 2px rgba(0,0,0,.9),
+              0 0 4px rgba(0,0,0,.8),
+              0 0 2px rgba(8,28,14,.95)!important}
+
+/* ---------- v110⑥ 右家标识镜像：剩余张数在左、昵称/叫分在右 ----------
+   与左家（文字在左、数字在右）以画面中轴对称：
+   两家的「剩余张数」都朝向牌桌中间，昵称都朝向屏幕外侧。
+   竖线同步移到数字与文字之间（left → right）。 */
+#app #page-play .seatcol.right .ts .ts-i.ts-i.ts-i{
+  flex-direction:row-reverse!important}
+#app #page-play .seatcol.right .ts .ts-rule{
+  left:auto!important;
+  right:calc(var(--v-left-w) * var(--k,1))!important}
+/* 镜像后右家两行文字仍水平居中，与左家一致 */
+#app #page-play .seatcol.right .ts .ts-lines.ts-lines{
+  align-items:center!important;text-align:center!important}
+
+/* ---------- v110⑤「托管中」标识 ----------
+   边框 = 出牌区叫几分那个【方的框子】（1px 金边 + 9px 圆角 + 金色渐变底）；
+   字色 = 叫分金色 #ffe9a8；位置与秒数完全一致、与标识上下居中。 */
+#app #page-play .seatcol .ts .auto-tag,
+#app #page-play .myinfo .auto-tag,
+#app > #auto-tag{
+  position:absolute!important;z-index:60!important;pointer-events:none!important;
+  top:50%!important;bottom:auto!important;transform:translateY(-50%)!important;
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  box-sizing:border-box!important;
+  height:auto!important;min-height:0!important;width:auto!important;
+  padding:calc(var(--v-blk-h) * .034 * var(--k,1))
+          calc(var(--v-blk-h) * .155 * var(--k,1))!important;
+  border:calc(var(--v-blk-h) * .017 * var(--k,1)) solid var(--v-bid-border)!important;
+  border-radius:calc(var(--v-blk-h) * .155 * var(--k,1))!important;
+  background:var(--v-bid-bg)!important;
+  box-shadow:0 0 calc(var(--v-blk-h) * .12 * var(--k,1)) rgba(243,201,107,.35)!important;
+  color:var(--v-bid-color)!important;
+  font-family:var(--v-font)!important;font-weight:800!important;
+  font-size:calc(var(--v-blk-h) * var(--v-auto-fs) * var(--k,1))!important;
+  letter-spacing:.5px!important;line-height:1.2!important;
+  text-shadow:0 1px 2px rgba(0,0,0,.6)!important;white-space:nowrap!important}
+/* 左上玩家 + 我方：标识右侧；右上玩家：标识左侧（与秒数同一套方位） */
+#app #page-play .seatcol.left .ts .auto-tag,
+#app #page-play .myinfo .auto-tag{
+  left:calc(100% + var(--v-clk-gap) * var(--k,1))!important;right:auto!important}
+#app #page-play .seatcol.right .ts .auto-tag{
+  left:auto!important;
+  right:calc(100% + var(--v-clk-gap) * var(--k,1))!important}
+
+/* v110③ 交叉显示：标压在牌之上，两者都可见；无防遮挡变体 */
+#app #page-play .seatcol .ts .clock,
+#app #page-play .myinfo .clock,
+#app #page-play .seatcol .ts .auto-tag,
+#app #page-play .myinfo .auto-tag{z-index:90!important}
+
+/* ---------- v111③ 地主剩张数数字 = 农民剩张数数字色（金色） ----------
+   v110 里地主数字保持 #4a3008 深棕，本轮按用户要求改成同一个金色。
+   只改 .cv（大数字），「剩 / 张」两字仍按各自身份色。 */
+#app #page-play .ts.is-lord .cnt .cv.cv.cv,
+#app #page-play .myinfo.is-lord .cnt .cv.cv.cv{
+  color:var(--v-bid-color)!important;
+  text-shadow:0 1px 2px rgba(0,0,0,.6)!important}
+
+/* ---------- v111⑤ 秒数是【圆】的，不是方的 ----------
+   只借用出牌区叫几分金框标的「颜色与样式」（渐变底 / 1px .72 金边 /
+   金色发光 / 字 #ffe9a8 / 深投影），圆角仍然 50%；
+   方的那个是「托管中」标（v110⑤ 用户指定用叫分方的框子），两者别混。 */
+#app #page-play .seatcol .ts .clock.clock,
+#app #page-play .myinfo .clock.clock{
+  border-radius:50%!important;
+  letter-spacing:0!important;padding:0!important}
+
+
+/* ================= v115 · 2K/4K 大屏可读性 =================
+   只在 CSS 宽度 ≥1600px 生效（手机、平板、1080p 及以下完全不受影响）。
+   基准机型 844×390 的所有固定 px 在 2560 宽上只占 1/3，弹窗 320px 更是
+   只占 12.5%，实测 2K/4K 下字与按钮明显偏小、画面中间大片空。
+   这里只放大「弹窗 / 结算 / 顶栏 / 底栏 / 牌桌按钮 / 聊天气泡」的
+   字号与留白，不改牌桌结构，也不改任何 JS 定位。 */
+@media (min-width:1600px){
+  .modal .box{max-width:clamp(420px,26vw,720px)!important;width:auto!important;
+    padding:28px 32px!important;border-radius:26px!important}
+  .modal .box h3{font-size:clamp(22px,1.35vw,30px)!important;margin-bottom:12px!important}
+  .modal .box p,.modal .box li,.modal .box div,.modal .box span{
+    font-size:clamp(15px,0.9vw,20px)!important;line-height:1.8!important}
+  .modal .box .btn,.modal .row .btn{font-size:clamp(16px,1vw,22px)!important;
+    padding:14px 22px!important;min-width:96px!important;border-radius:14px!important}
+  .modal .row input{font-size:clamp(16px,1vw,22px)!important;padding:14px!important}
+  .result .box{max-width:clamp(420px,24vw,560px)!important;padding:24px 28px!important}
+  #toast{font-size:18px;max-width:60vw}
+  #topbar .nm{font-size:20px;max-width:260px}
+  #topbar .id{font-size:14px}
+  #topbar .coin{font-size:16px}
+  /* body.land 下原有 #tabbar 规则特异性更高，这里同名加固 */
+  body.land #tabbar .tab,#tabbar .tab{font-size:15px!important;gap:6px}
+  body.land #tabbar svg,#tabbar svg{width:30px!important;height:30px!important}
+  /* 与 v69 的 #page-play #action-zone .btn（两个 id，特异性更高）对齐，
+     否则大屏规则会被它压回去，实测 2K 下按钮仍是 19.52px 没放大。 */
+  #page-play .acts .btn,#page-play .bidwrap .btn,
+  #page-play #action-zone .btn,#page-play #action-zone .bidwrap .btn{
+    font-size:clamp(17px,1vw,22px)!important;min-width:110px!important;max-width:180px;
+    padding:14px 18px!important}
+  .bub{font-size:18px}
+  .bub .fname{font-size:14px}
+  #page-play .tseat .nm,#page-play .myinfo .nm{font-size:18px!important}
+}
+
+
+/* ================= v116 · 强制横屏提示 =================
+   系统锁方向失败、界面被 CSS 旋转成横屏时，给玩家一个「请把手机横过来」
+   的角标。#app 整体 rotate(90deg)，这里反向 rotate(-90deg) 让字正着显示。
+   只要系统真的转成横屏，force-land 被移除，角标同步消失。 */
+#rotate-hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%) rotate(-90deg);
+  transform-origin:center center;z-index:95;pointer-events:none;display:none;
+  padding:8px 16px;border-radius:20px;background:rgba(4,26,20,.86);
+  border:1px solid rgba(243,201,107,.45);color:#f3c96b;font-size:14px;
+  font-weight:700;white-space:nowrap;letter-spacing:1px}
+body.force-land #rotate-hint{display:block}
+
+
+/* ================= v118 · 底部四个 tab =================
+   ① 文字在各自等宽区域水平居中：横屏原本 icon+文字横排，文字被 icon 带偏；
+      把 svg 绝对定位到文字左侧，span 成为唯一 in-flow 子项，
+      justify-content:center 即让文字严格落在格子中线上。
+   ② 浅虚线分界：bar 顶部一条 + 四个区域之间竖线（都很淡，不抢牌桌）。 */
+#app #tabbar{border-top:1px dashed rgba(243,201,107,.26)!important}
+#app #tabbar .tab + .tab{border-left:1px dashed rgba(243,201,107,.13)}
+body.land #app #tabbar .tab{position:relative;justify-content:center}
+body.land #app #tabbar .tab svg{
+  position:absolute;left:calc(50% - 30px * var(--d,1) - 16px);top:50%;
+  transform:translateY(-50%)}
+body.land #app #tabbar .tab.on svg{transform:translateY(-50%) scale(1.08)}
+/* 竖屏原本就是 column 居中，这里只保证文字不偏移 */
+#app #tabbar .tab span{text-align:center;white-space:nowrap}
+
+/* ============================================================
+ * v121 第十二轮：force-land 旋转兜底下的操作栏 / 手牌尺度
+ * ------------------------------------------------------------
+ * 原生锁横屏失败时 #app 整体 rotate(90deg)：视口是竖的(390×844)，
+ * 逻辑画面却是横的(844×390)。fitHand 用 getBoundingClientRect() 拿到的是
+ * 「旋转后的外接矩形」，.handwrap 高度会变成 ~840px 并被写进 --hand-h；
+ * 而 #page-play #action-zone 用 calc(var(--hand-h) + 8px) 定位，
+ * bottom 于是变成 ~848px，把「不出 / 提示 / 出牌」整排推到逻辑画面之外，
+ * 真机竖屏拿手机时整屏扫描都点不到。
+ * 这里只在旋转兜底态覆盖成逻辑坐标系下的稳定值，正常横屏一行不改。
+ * ============================================================ */
+body.force-land{
+  --hand-h:110px!important;
+  --card-h:68px!important;
+  --card-w:48px!important;
+}
+body.force-land #page-play #action-zone{
+  position:absolute!important;left:0!important;right:0!important;top:auto!important;
+  bottom:calc(110px + 8px + var(--safe-b,0px))!important;
+  margin:0!important;z-index:74!important;
+}
+body.force-land #page-play .hand{
+  --card-w:48px!important;--card-h:68px!important;
+}
+
+
+/* ============================================================
+ * v121 第十三轮：牌桌交流浮层不得盖住「出牌」按钮
+ * ------------------------------------------------------------
+ * 实测（真 Chromium 844×390 横屏 / 390×844 force-land 竖屏）：
+ *   基线三颗按钮可命中点 201/201/199；
+ *   点开房间聊天 ✍ 后「出牌」= 0、「提示」被压掉 1/4；
+ *   点开快捷语 💬 后「出牌」只剩 87；点开表情 😀 横屏「出牌」= 0。
+ * 根因：#page-play #action-zone z74 / .acts z75，而
+ *   .tchat z78、.quick-panel z78、#app #page-play #stick-panel z120，
+ *   面板矩形正好压在 btn-play 上（横屏逻辑坐标 x=517..689,y=186..230）。
+ * 把三个交流浮层统一压到操作栏之下（70 < 74/75），按钮永远可点；
+ * 面板的输入栏/消息区在更下方，与按钮不重叠，仍可正常输入发送。
+ * rail z60 / float-layer z45 都低于 70，面板不会被它们反过来盖住；
+ * modal 82 / viewer 120 / callui 88 层级关系保持不变。
+ * ============================================================ */
+.tchat{z-index:70!important}
+.quick-panel{z-index:70!important}
+#app #page-play #stick-panel{z-index:70!important}
+
+
+/* ============================================================
+ * v121 第十七轮（用户定夺）：动态表情 = B 的大小 + C 的位置 + 去掉底色
+ * ------------------------------------------------------------
+ * 大小：卡片 170×128、表情图 136×94（选项 B）
+ * 位置：右半部中央略偏上，中心 (75%, 40%)（选项 C），不再屏幕正中
+ * 视觉：整屏暗遮罩、卡片深绿底/描边/阴影/昵称/关闭 ×/提示文字全部去掉，
+ *       屏幕上只出现那张动态表情本身
+ * 交互：点任意处立即关闭 + 3 秒后淡出（v61 口径）原样保留；
+ *       加载失败仍给一行无底色小字，避免「什么都不出现」无从排查
+ * 说明：本层放在文件末尾，覆盖 v59/v61/v65 等历史大图规则
+ * ============================================================ */
+#app > #big-sticker{
+  background:transparent!important;backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  display:block!important;pointer-events:auto!important;
+}
+#app > #big-sticker .bs-card{
+  position:absolute!important;left:75%!important;top:40%!important;
+  transform:translate(-50%,-50%)!important;
+  width:170px!important;height:128px!important;max-width:none!important;
+  padding:0!important;margin:0!important;gap:0!important;
+  background:transparent!important;border:0!important;border-radius:0!important;
+  box-shadow:none!important;
+  display:flex!important;flex-direction:column!important;
+  align-items:center!important;justify-content:center!important;
+  pointer-events:auto!important;
+}
+#app > #big-sticker .bs-card img{
+  width:136px!important;height:94px!important;
+  max-width:none!important;max-height:none!important;min-height:0!important;
+  background:transparent!important;object-fit:contain!important;display:block!important;
+}
+#app > #big-sticker .bs-nick,
+#app > #big-sticker .bs-tip,
+#app > #big-sticker .bs-close{display:none!important}
+#app > #big-sticker .bs-err{
+  display:block!important;max-width:260px;margin-top:6px!important;
+  font-size:11px!important;color:#cfe8dc!important;text-align:center!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+}
+/* 卡片用 transform 定位，淡出动画只做透明度，避免 !important 的 transform
+   把缩放动画吃掉（v56 的 ddzBsOut 在本层被替换） */
+#app > #big-sticker.out .bs-card{animation:ddzBsOut17 .3s ease-in forwards!important}
+@keyframes ddzBsOut17{from{opacity:1}to{opacity:0}}
+#app > #big-sticker.hidden{display:none!important}
+
+
+/* ============================================================
+ * v121 第十七轮：打牌房间聊天「先点开面板 → 再弹键盘」输入条避让
+ * ------------------------------------------------------------
+ * 实测（真 Chromium 844×390 横屏，先开面板再压缩视口 140/200px）：
+ *   .tchat 被 max-height:42% 限到 92/67px，内部 tc-hd + tc-msgs + tc-quick
+ *   + tc-bar 总高远超容器，overflow:hidden 把输入条裁掉；tc-bar z-index:60
+ *   又被手牌 .pc / #table-rail 盖住 → 全屏逐点扫描命中 0，真机点不到。
+ * 键盘态（body.table-kb，由 index.html v73 lift() 按视口压缩或 vv 变化置位）：
+ *   · 面板不限高、不裁切，快捷语收起、消息区压到 52px，输入条恒为最后一项
+ *   · 面板层级 95 / 输入条 96，压过手牌、rail、出牌操作栏
+ *   · 保留 --v73lift，adjustNothing 键盘模式继续走既有抬升
+ * 正常态（无键盘）完全不生效，第十三轮「交流浮层不盖出牌按钮」口径不变。
+ * ============================================================ */
+body.table-kb .tchat:not(.hidden):not(:empty){
+  z-index:95!important;max-height:none!important;height:auto!important;
+  overflow:visible!important;bottom:0!important;
+}
+body.table-kb .tchat .tc-quick{display:none!important}
+body.table-kb .tchat .tc-msgs{min-height:0!important;max-height:52px!important;flex:0 1 auto!important}
+body.table-kb .tchat .tc-bar{
+  position:relative!important;z-index:96!important;
+  transform:var(--v73lift,none)!important;flex:0 0 auto!important;
+  background:#0b2b22!important;
+}
+/* ================= end v121 第十七轮 ================= */

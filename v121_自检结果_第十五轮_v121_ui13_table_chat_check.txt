@@ -1,0 +1,55 @@
+=== 1. 两个真账号同桌（A 竖屏 force-land / B 横屏） ===
+  OK ★ A/B 两个不同真账号  -> 50752673 / 37398170
+  OK ★ A 真建房成功  -> 316968
+  OK ★ 房间号真显示  -> 316968
+  OK ★ B 真输房间号坐进同一桌  -> 316968 / 316968
+  OK ★ A 竖屏真进入 force-land 兜底态
+
+=== 2. 牌桌四个交流入口：force-land 竖屏 / 正常横屏都在屏内 ===
+  OK A 端 btn-table-quick 屏内可命中  -> [155, 701, 62, 62]
+  OK A 端 btn-table-stick 屏内可命中  -> [155, 772, 62, 62]
+  OK A 端 btn-table-voice 屏内可命中  -> [84, 701, 62, 62]
+  OK A 端 btn-table-chat 屏内可命中  -> [84, 772, 62, 62]
+  OK A 端 force-land 状态正确  -> True
+  OK B 端 btn-table-quick 屏内可命中  -> [701, 195, 62, 62]
+  OK B 端 btn-table-stick 屏内可命中  -> [772, 195, 62, 62]
+  OK B 端 btn-table-voice 屏内可命中  -> [701, 267, 62, 62]
+  OK B 端 btn-table-chat 屏内可命中  -> [772, 267, 62, 62]
+  OK B 端 force-land 状态正确  -> False
+
+=== 3. 文字聊天 ✍：真点开 → 真发 → 自动收起 → B 真收到 ===
+  OK ★ 点 ✍ 真打开聊天面板（不是空横带）  -> {'disp': 'flex', 'hidden': False, 'inp': True, 'send': True, 'quick': 8, 'x': 1}
+  OK ★ 面板内 8 条快捷语 + 关闭按钮真渲染  -> {'disp': 'flex', 'hidden': False, 'inp': True, 'send': True, 'quick': 8, 'x': 1}
+  OK ★ force-land 输入框 / 发送 / 关闭都在屏内可点  -> {'tc-in': 214, 'tc-send': 15, 'tc-x': 15}
+  OK ★ 当前非打牌阶段，ACT 遮挡由第 6 节 play 阶段专项覆盖  -> phase=None
+  OK ★ A 真发出 room:chat 文字帧  -> ['{"t":"room:chat","msg":{"kind":"text","text":"同桌交流_94ab2"}}']
+  OK ★ 发完面板自动收起（不挡看牌）
+  OK ★ B 真收到 A 的文字（服务端广播给同桌真人）  -> [{'t': 'room:chat', 'gid': '316968', 'msg': {'id': 'mmx5pkykv3f39b1', 'from': '50752673', 'nick': '暴走的企鹅', 'avatar': {'seed': 47602, 'style': 5, 'hue': 78, 'hue2': 291, '
+  OK ★ B 侧未读角标 / 飘字有反应  -> badge=railbtn new
+
+=== 4. 快捷语 💬 / 表情 😀：真点面板真发，遮挡检查 ===
+  OK ★ 点 💬 真弹出快捷语面板且有 8 项  -> {'disp': 'flex', 'n': 8, 'rect': [-54, 589, 324, 230]}
+  OK ★ 当前非打牌阶段，快捷语面板遮挡由第 6 节专项覆盖  -> phase=None
+  OK ★ 快捷语真发出（带 quick + voice 字段）  -> [{'t': 'room:chat', 'msg': {'kind': 'text', 'text': '快点儿吧，我等的花儿都谢了', 'quick': True, 'voice': '快点儿吧，我等的花儿都谢了'}}]
+  OK ★ B 真收到快捷语  -> [{'t': 'room:chat', 'gid': '316968', 'msg': {'id': 'mmx5pkzqr7dd6ad', 'from': '50752673', 'nick': '暴走的企鹅', 'avatar': {'seed': 47602, 'style': 5, 'hue'
+  OK ★ 点 😀 真弹出表情面板且有可点表情  -> {'disp': 'flex', 'items': 32, 'rect': [55, 546, 215, 281]}
+  OK ★ 表情面板项在 force-land 屏内真可点（没被旋转推出屏）  -> 可点表情项=7 rect=[55, 546, 215, 281]
+  OK ★ 当前非打牌阶段，表情面板遮挡由第 6 节专项覆盖  -> phase=None
+  OK ★ 表情真发出（sticker 或 Emoji 回落 text+quick）  -> [{'t': 'room:chat', 'msg': {'kind': 'text', 'text': '😂', 'quick': True}}]
+  OK ★ 点面板外空白真自动收起
+
+=== 5. 按住说话 🎤：speaking 广播 + 真语音消息同桌收到 ===
+  OK ★ 按住/松开真广播 table:speaking on→off  -> [{'t': 'table:speaking', 'gid': '316968', 'on': True}, {'t': 'table:speaking', 'gid': '316968', 'on': False}]
+  OK ★ B 真收到 speaking 广播（麦克风声波提示）  -> ['table:speaking', 'table:speaking', 'room:chat', 'pong']
+  OK ★ 短语音真走上传接口成功  -> {'ok': True, 'url': '/api/file/u8122be609128e418e48bd400', 'err': None}
+  OK ★ B 真收到语音消息（room:chat voice）  -> ['room:chat']
+
+=== 6. 正常横屏 844×390：面板不挡死出牌按钮 ===
+  OK 横屏 聊天输入框/发送在屏内可点  -> {'tc-in': 264, 'tc-send': 15}
+  OK 横屏 ACT 遮挡由第十三轮 C 专项（play 阶段）覆盖  -> phase=bid
+  OK 横屏 真发出文字帧  -> ['{"t":"room:resume"}', '{"t":"room:chat","msg":{"kind":"text","text":"横屏同桌_147bf"}}']
+  OK ★ A 端全程 0 个 JS 异常  -> []
+  OK ★ B 端全程 0 个 JS 异常  -> []
+  OK ★ 服务仍存活  -> http://127.0.0.1:18888/
+
+=== v121 第十三轮A 牌桌玩家交流专项: 42 PASS / 0 FAIL ===

@@ -1,0 +1,109 @@
+v112 自检结果（对最终正式部署包解压本体复跑，2026-11-30）
+
+本包 = v111 效果图包 +「机器人永远不用挂托管中」。
+v104~v111 都只看了截图、没装，线上仍是 v103。
+⚠️ 本轮改了 server.js → 部署必须重启 Node 服务（systemctl restart ddz）。
+
+① 语法 / 版本 / 包体差异                                 9/9
+   · 7 个 JS（含 server/server.js、public/js/game.js、两份 engine / 两份 ai）
+     node --check 全过；
+   · public/index.html：content="v112"，css/js 共 18 处 ?v=v112 破缓存；
+   · 相对 v111 只改 2 个文件：server/server.js（auto 判定一行）、
+     public/index.html（v111→v112）；新增 3 个交付文档/图；
+     其余 163 个条目逐字节一致，无缺失文件；
+   · 前端 public/js/game.js、public/css/app.css 与 v111 逐字节一致
+     （B 方案合并、叫分分色、地主数字金、金圆框、右家镜像全部保留）；
+   · shared/engine.js、shared/ai.js、5 个 Java、.github/workflows/build-apk.yml
+     逐字节未动 → 不用重编译 APK、不用跑 Actions；
+   · index.html 里 v111 字样已全部替换（20 处）。
+
+② 真 WS 验证「机器人永不挂托管中」                      13/13
+   独立 Node 客户端连真服务（1 真人 + 2 机器人 / 2 真人 + 1 机器人两种房），
+   AI thinkTime 在【仅测试副本】压到 25ms（发布包 ai.js 原样未动）：
+
+   场景 A（1 真人 + 2 机器人，最常见）：
+     · 跑到 play 阶段；seats bots=[false,true,true]；
+     · auto=[false,false,false] —— 机器人座位恒 false，一家都不挂标
+       （v111 是 [false,true,true]，两个机器人挂标）；
+   · 场景 B（2 真人在线 + 1 机器人）：
+     · 跑到 play 阶段，bots=[false,false,true]，掉线前 auto 全 false；
+     · 等 A 的回合后让 B 掉线，收到新的 game 推送：
+       auto=[false,true,false] —— 只有掉线真人 true；
+     · 在线真人 A 仍 false、机器人座位仍 false；
+     · 掉线后所有推送里没有任何机器人被挂标。
+   补一句机制：掉线标记在【下一次 game 状态推送】时刷新，
+   实测掉线后约 400ms 内的那次推送就已带上 true；本版没改推送机制。
+
+③ 前端渲染确认图（v112_确认图.png）                     5/5
+   真 Chromium 844×390 渲染三种 auto 场景（空出牌区便于看清标识外侧）：
+     ① auto=[false,false,false] → 三家都无「托管中」标，我方右侧 24px 秒数照常；
+     ② auto=[false,true,false] → 只有 1 家（掉线真人）挂标，机器人座位不挂；
+     ③ 本地超时托管 → 我方右侧挂「托管中」、秒数让位（与 v111 一致）。
+   断言：① 无标 / ① 秒数在 / ② 仅 1 家挂 / ② 机器人位不挂 / ③ 我方挂且无秒数，全过。
+
+④ 按教程命令做「模拟部署演练」                          21/21
+   造一个含 data/db.json 与 server/node_modules/ws 的假现网目录，
+   执行教程主路径 `unzip -o <包> -d /opt/ddz` 的等价操作后逐条验：
+     · 首页版本变 v112；data/db.json 原样保留；node_modules/ws 原样保留；
+     · 新判定串 `!s.bot && !online.get(s.uid)` 出现 1 次、
+       v111 旧判定串 `s.bot || !online.get(s.uid)` 0 次；
+     · 7 个关键文件与 v111 逐字节一致（game.js / app.css / workflow /
+       engine / ai / update-server.sh / check-server.sh）；
+     · 包内确实不含 node_modules → 印证教程「必须 unzip -o 就地覆盖、
+       不能用 update-server.sh 整目录替换」的避坑说明；
+     · 教程含 8 个关键步骤关键字（git push origin main、Run workflow、
+       workflow_dispatch、systemctl restart ddz、unzip -o、
+       ddz-backup-v111、101.201.106.149、/home/rthf/ddz）。
+   另：教程里 `grep -c 's.bot ||'` 那条自检命令已校正为精确判定串——
+   server.js 第 2626 行另有一处正常通知逻辑 `if (!s || s.bot || i === seat)`，
+   与托管判定无关，直接 grep 会得到 1，会误导；见教程第 5 步说明。
+
+⑤ 老矩阵回归                                          145/145
+   display 28/28、ops 23/23、cross 19/19、v98 按钮矩阵 75/75。
+   并跑时 display 的「关隐私 → 历史气泡切回真实」偶发失败 1 次，
+   单独连跑 3 次全 28/28；chat.js 与 v111 逐字节一致、本轮未改，
+   判定为 250ms 延时的历史气泡重绘时序偶发，与 v108~v111 同一现象。
+
+⑥ 完整一局 → result → 金币 → 战绩 → 再来一局            10/10
+   winnerSide / coinDelta / coins / 战绩 +1 / 无 let46 / 再来一局重新发牌。
+   服务端新增的 auto 字段不影响引擎与结算流程。
+
+⑦ ?preview=1 切换条 / 版本号                           14/14
+   切换条可见、默认 1、10 个按钮、点 2~10 与回 1 即时切换、URL 同步参数；
+   静态站首页返回 content="v112"、18 处 ?v=v112。
+
+合计 217 项全通过 / 0 失败（老矩阵那次偶发已复跑确认）。
+
+────────────────────────────────────────────────────────────
+自查中抓到并修掉的 3 个问题（如实记录）
+
+A. 教程第 5 步原写 `grep -c 's.bot ||'` 预期 0，实际 server.js 另有一处
+   正常通知逻辑含同样子串，会得到 1 → 改成精确的两个判定串（1 / 0）。
+B. 真 WS 场景 B 初版把「掉线后的基线」取在 close+400ms 之后，
+   把已经带上 auto=true 的那条推送算成了"掉线前"，误判失败；
+   基线改到 close 之前，13/13 通过（服务端行为本来就是对的）。
+C. v112 确认图初版被「本局玩法」弹窗与「连接服务器失败」toast 挡住、
+   第二版的托管标又被出牌区白牌糊住 → 每次 onGame 后再隐藏浮层 +
+   注入永久隐藏样式 + 改用空出牌区状态，三场景现在都看得清。
+
+────────────────────────────────────────────────────────────
+部署要点（详见 v112_安装部署教程.md）
+· 服务器：scp → 备份 → `unzip -o ... -d /opt/ddz` → `systemctl restart ddz`
+  → 六条自检。**不要用 update-server.sh 整目录替换**（会删 node_modules）。
+· GitHub：只需 `unzip -o` 到仓库根目录 + `git add -A && git commit && git push origin main`
+  保持同步；本版 Java / workflow 未动，**不用触发 Actions、不用重编译 APK**。
+  workflow 是 workflow_dispatch 手动触发，push 不会自动编译。
+· 手机：APK 不用换，强刷/杀进程重开拿 ?v=v112。
+· 数据：data/db.json 保留；回滚用教程第四节备份。
+
+边界（如实说明）：
+· 沙盒真服务 + 真 WS + 真实 Chromium（844×390 横屏）、模拟部署演练，
+  没在真机 / 阿里云服务器 / GitHub runner 上实跑。
+· 确认图是喂构造状态渲染的示意牌局（不是真机录屏），
+  昵称、剩 17 张、秒数、auto 数组均为演示值；
+  其中 auto 数组的三种取值与真 WS 实测结果一致。
+· 掉线标记在【下一次 game 状态推送】时刷新，不是掉线瞬间单独推一条；
+  若恰好停在掉线者的回合且没有任何后续动作推进，标记要等下一次状态变化。
+  这是原有推送机制，本版没改。
+· 我方本地超时托管（前端 autoPlay）仍照常挂标，与服务端 auto 是 OR 合并，
+  不受本版改动影响。

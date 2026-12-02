@@ -141,6 +141,16 @@ window.Game = (function () {
      在 360/320 高的矮屏上会把整手牌顶出屏幕底部 —— 这就是「牌溢出屏幕没法打牌」的根因。
      现在按屏高反推一个上限，保证手牌区永远完整落在屏幕内。 */
   function fitHand(n) {
+    /* v116：密度系数必须最先定义 —— 下面的 wByW 立刻要用到，
+       放晚了会因 var 提升得到 undefined，整手牌宽变成 NaN。 */
+    var D = LAYOUT_D();                 /* 纯版本密度，不乘 res：avail 已是真实 CSS 像素 */
+    var RES = window.__LAYOUT_RES__ || 1;  /* 分辨率系数：只用来抬高宽/高上限 */
+    var bigScreen = VPW() > 1600;
+    /* v116 选型：layout 模式下统一用大屏基准（110/170），
+       不再按 1600px 阈值切换 84/124 —— 否则 720p 用了另一套基准，
+       等比缩放会被这个硬分档打断，手牌明显偏小。 */
+    var capW = (window.__LAYOUT_ON__ ? 110 : (bigScreen ? 110 : 84)) * RES;
+    var capH = (window.__LAYOUT_ON__ ? 170 : (bigScreen ? 170 : 124)) * RES;
     var wrap = document.querySelector('.handwrap');
     var cw = wrap ? wrap.clientWidth : 0;
     // 首帧容器可能还没布局（宽度 0）→ 回退到窗口宽度，否则手牌会缩成最小尺寸
@@ -151,7 +161,7 @@ window.Game = (function () {
     var OV = 0.50;
     /* v59：牌宽固定按 17 张计算，20 张不再变小；多出的张数改用「叠得更紧」消化 */
     var REF = 17;
-    var wByW = (avail - 4) / (OV * REF + (1 - OV));
+    var wByW = ((avail - 4) / (OV * REF + (1 - OV))) * D;
     var vh = 0;
     try { vh = window.innerHeight || 0; } catch (e) { }
     if (!vh) vh = (document.documentElement && document.documentElement.clientHeight) || 640;
@@ -160,9 +170,17 @@ window.Game = (function () {
     var r0 = wrap ? wrap.getBoundingClientRect() : null;
     var top = r0 ? r0.top : 0;
     var availH = (top > 8) ? (vh - top - 6) : (vh * 0.29);
+    /* v116 选型：layout 模式下解除「用上一次牌高反推可用高度」的自锁循环。
+       top 来自上一次渲染的手牌区高度，720p 上会把牌越算越小；
+       给一个按密度缩放的高度预算下限，手牌区 CSS 已按 d 缩放，不会溢出。 */
+    if (window.__LAYOUT_ON__) availH = Math.max(availH, capH * D);
     /* 手牌放大：原来上限 108 偏小，选牌时手指容易点错。
        提到 124，同时 w 上限 74→84；仍受 availH 约束，不会溢出屏幕。 */
-    var maxH = Math.max(56, Math.min(124, availH));
+    /* v115 R2：2K/4K 大屏把牌放大一档（手机/平板不受影响）。
+       仍受 availH 约束，且后面有 rAF 实测校准，不会把牌顶出屏幕。 */
+    /* 预览 10 版：可用宽度、高度上限、牌宽上下限都按密度系数缩放，
+       这样牌面占屏比例随版本变化，且各分辨率下按短边等比保持一致。 */
+    var maxH = Math.max(56 * D, Math.min(capH * D, availH));
     /* 扣掉手牌区真实的上内边距（选中牌上抬需要空间），而不是写死 14 */
     var padT = 14;
     try {
@@ -170,7 +188,7 @@ window.Game = (function () {
       if (hd0) { var pv = parseFloat(getComputedStyle(hd0).paddingTop); if (pv > 0) padT = pv; }
     } catch (e) { }
     var wByH = (maxH - padT) / 1.42;
-    var w = Math.max(36, Math.min(84, wByW, wByH));
+    var w = Math.max(28, Math.min(capW * D, wByW, wByH));
     var h = document.getElementById('hand');
     function apply(w0) {
       if (!h) return;
@@ -427,7 +445,8 @@ window.Game = (function () {
       var cut = it.mode === 'cut' || (S && S.cutMode);
       var txt = cut ? (it.score ? ('减 ' + it.score + ' 张') : '不叫')
                     : (it.score ? ('叫 ' + it.score + ' 分') : '不叫');
-      flashBigAct(txt, '', it.i);
+      /* v108：叫分动作已由出牌区【金框标】常驻显示，不再额外闪一次大字，
+         避免同一次动作在标识外面出现两个。语音播报节奏保持不变。 */
       if (it.i !== mySeat && App.settings().voice) {
         if (cut) Sfx.cut(it.score || 0);
         else { Sfx.bid(it.score || 0); Sfx.speak(it.score ? ('叫' + it.score + '分') : '不叫'); }
@@ -456,7 +475,39 @@ window.Game = (function () {
     var prevTurn = S ? S.turn : -1;
     var prevLast = (S && S.last) ? (S.last.by + ':' + (S.last.cards || []).map(function (c) { return c.id; }).join(',') +
                     '|t' + S.turn + '|c' + (S.counts || []).join('.') + '|g' + (S.gid || '')) : '';
-    if (gid && m.gid && String(gid) !== String(m.gid)) myAct = null;  /* 新局重置 */
+    /* v104：打完一局点「继续下一局」时，桌面还留着上一轮出的牌。
+       真因有两个，缺一不可：
+       (1) 换 gid 时旧版只清了 myAct，bidLog / bidFlash / 播报队列 /
+           lastDoubleN / feed 去重表全是上一局的 → 新局侧栏还挂上一局
+           「叫 3 分 / 加倍」；
+       (2) playedOf() 在 bid/double 阶段若这家还没叫分（lastB 为空）
+           会 fallthrough 到 ls[i] / S.last，而服务端新局首包可能仍带
+           上一局 lastSeat → 桌面显示上一轮出的牌。
+       这里一次性清干净，并复制一份消息把上一局的牌/分数洗掉。 */
+    var newGid = !!(gid && m.gid && String(gid) !== String(m.gid));
+    if (newGid) {
+      myAct = null; bidLog = []; bidFlash = null;
+      v37BidTurn = -1; v37BidScore = 0; prevBidSeq = 0; prevBidKey = '';
+      spokenBidSeq = {}; lastActEvtKey = ''; lastBidEvtKey = '';
+      lastSpokenCards = ''; lastDoubleN = 0;
+      feedGid = ''; seenFeed = {}; feedInit = false;
+      bidQueue.length = 0; clearTimeout(bidQueueTimer); bidQueueTimer = null; bidQueueGid = '';
+      lastGameKey = ''; lastBigSig = ''; lastBigT = 0; hintCycle = 0; lastHintKey = '';
+      clearTimeout(bigActTimer);
+      try { clearPassSay(); } catch (e) { }
+      try {
+        var bael = document.getElementById('big-act');
+        if (bael) { bael.className = 'big-act'; bael.classList.remove('on'); bael.innerHTML = ''; }
+      } catch (e) { }
+      /* 新局首包（bid/double/wait）里所有「上一局结果字段」一律不认 */
+      if (m.phase === 'bid' || m.phase === 'double' || m.phase === 'wait') {
+        m = Object.assign({}, m, {
+          lastSeat: [], last: null, bid: null, bidActs: Array.isArray(m.bidActs) ? m.bidActs : [],
+          doubled: [], bottom: [], landlord: -1, multiplier: 1,
+          bombCount: 0, letCount: 0, cutTarget: null
+        });
+      }
+    }
     S = m; mySeat = m.seat; gid = m.gid; rule = m.rule;
     var gk = gameKey(m);
     var dupGame = (gk !== '' && gk === lastGameKey);
@@ -682,6 +733,11 @@ window.Game = (function () {
      DPR 只影响清晰度，不参与布局换算。 */
   function VPW(){ try{ var v=window.visualViewport; if(v&&v.width) return v.width; }catch(e){}
     return window.innerWidth || document.documentElement.clientWidth || 844; }
+  /* v116 选型：10 版尺寸密度系数。不带 ?layout 时恒为 1（手机保不崩）。 */
+  function LAYOUT_D(){
+    var d = parseFloat(window.__LAYOUT_D__);
+    return (d > 0.2 && d < 3) ? d : 1;
+  }
   function VPH(){ try{ var v=window.visualViewport; if(v&&v.height) return v.height; }catch(e){}
     return window.innerHeight || document.documentElement.clientHeight || 390; }
   function setScale() {
@@ -690,16 +746,12 @@ window.Game = (function () {
       vh = VPH();
       vw = VPW();
     } catch (e) { }
-    var k;
-    if (vh > vw) {
-      /* 竖屏：宽度才是约束，按宽度定尺度（基准竖屏宽 390） */
-      k = vw / 390;
-      k = Math.max(0.85, Math.min(1.18, k));
-    } else {
-      /* 横屏：高度是主要约束、宽度次要修正 */
-      k = (vh / BASE_H) * 0.65 + (vw / BASE_W) * 0.35;
-      k = Math.max(0.78, Math.min(1.22, k));
-    }
+    /* v117：统一按 CSS 短边 / 420 定尺度，与 --res / --d 同源。
+       长宽比不再参与主缩放（20:9 / 16:9 / 4:3 由 --ar 单独微调间距）。 */
+    /* v117：直接读注入层算好的双轴系数，与 --res / --d 完全同源，
+       避免「座位标识按短边、牌面按双轴」在 4:3 折叠屏上撕裂。 */
+    var RES0 = window.__LAYOUT_RES__;
+    var k = (RES0 && RES0 > 0) ? RES0 : Math.max(0.60, Math.min(4.20, Math.min(vh, vw) / 420));
     try { document.documentElement.style.setProperty('--k', k.toFixed(3)); } catch (e) { }
     return k;
   }
@@ -715,14 +767,68 @@ window.Game = (function () {
     if (s.phase === 'play') return (typeof s.turn === 'number') ? s.turn : -1;
     return -1;
   }
-  /* 身份徽标：地主用皇冠、农民用麦穗。
-     以前只有「地主/农民」四个小字，混在昵称后面根本分辨不出来，
-     现在是带底色的一块，一眼能看到谁是谁。 */
+  /* v105：身份不再是「昵称旁边一枚小徽章」，而是整块信息块的【底色层】。
+     它铺在昵称 / 叫分加倍 / 剩张数这三个文字的【下面】（不是屏幕下侧），
+     文字直接叠在半透明底色上，字缝里能透出底色。
+     👑 / 🌾 做成大号半透明水印，用 mix-blend-mode 融进底色，
+     不再是独立的一块牌；「地主 / 农民」小字也只作水印的一部分。 */
+  /* v106：剩张数拆成「剩 / 数字 / 张」三段，CSS 可按版本把数字放成
+     一行大字或常规一行小字；cutMode 的长文案仍走纯文本分支。 */
+  function cntHTML(n, longTxt) {
+    if (longTxt) return '<div class="cnt plain">' + esc(longTxt) + '</div>';
+    return '<div class="cnt"><span class="cn">剩</span><b class="cv">' + n +
+      '</b><span class="cu">张</span></div>';
+  }
+  /* v107：叫分 / 加倍阶段还没定庄（landlord < 0）时，三家统一用【农民样式】
+     —— 绿底 + 🌾 水印 + 农民金框，不再三家空着一块、上半桌难看。
+     定庄后右家地主金底、其余农民绿底，照旧。 */
+  function roleCls(i) {
+    if (!S) return '';
+    if (S.landlord < 0) return ' is-farmer';
+    return i === S.landlord ? ' is-lord' : ' is-farmer';
+  }
   function roleTag(i) {
-    if (!S || S.landlord < 0) return '';
-    return i === S.landlord
-      ? '<span class="rl lord" title="地主">👑 地主</span>'
-      : '<span class="rl farmer" title="农民">🌾 农民</span>';
+    if (!S) return '';
+    var lord = S.landlord >= 0 && i === S.landlord;
+    return '<div class="role-bg ' + (lord ? 'lord' : 'farmer') + '" aria-hidden="true">' +
+      '<span class="role-ico">' + (lord ? '👑' : '🌾') + '</span>' +
+      '<span class="role-tx">' + (lord ? '地主' : '农民') + '</span>' +
+      '</div>';
+  }
+  /* 叫分加倍那一行：没有内容时留一个透明占位，
+     这样「昵称」和「叫分加倍」两行始终上下对齐、等宽。 */
+  /* v111①（B 方案）：托管状态 = 服务端标记 OR 本地超时托管，两家来源【合并】。
+     · 服务端 game 消息里的 S.auto 数组：机器人座位 / 掉线真人由系统代打，三家都能挂
+     · 本地 autoPlay：我方出牌倒计时第一次超时后本局由机器人代打，手动操作解除
+     v110 的写法是「有 S.auto 就用它、否则才走本地」，B 方案后服务端会固定下发数组
+     （哪怕是空数组），会把本地兜底吃掉 —— 这里改成 OR，两个来源互不覆盖。 */
+  function autoOf(i) {
+    if (!S) return false;
+    var a = S.auto;
+    var fromServer = (a === true) ||
+      (Array.isArray(a) && a.indexOf(i) >= 0) ||
+      (a && typeof a === 'object' && !!a[i]);
+    var fromLocal = i === mySeat && autoPlay && S.phase === 'play';
+    return fromServer || fromLocal;
+  }
+  /* v110⑤：托管中标 —— 方角金框、叫分金字色，位置跟秒数完全一样。
+     与秒数互斥：托管中这一家不再显示倒计时（同位会叠）。 */
+  function autoTagHTML(i) {
+    if (!autoOf(i)) return '';
+    return '<div class="auto-tag">托管中</div>';
+  }
+  function clockHTML(i, act, left) {
+    if (!(act && S.phase === 'play') || autoOf(i)) return '';
+    return '<div class="clock"><b>' + left + '</b></div>';
+  }
+
+  /* v108④：叫分 / 加倍阶段标识内这一行【留白】（结构占位保住居中与等宽），
+     开始打牌（play 及之后）才显示叫分 / 加倍结果。 */
+  function bidLine(i) {
+    if (S && (S.phase === 'bid' || S.phase === 'double'))
+      return '<span class="btagm blank">&nbsp;</span>';
+    var b = bidTag(i);
+    return b || '<span class="btagm blank">&nbsp;</span>';
   }
   /* 昵称最多 8 个字：保证左右信息块宽度稳定，不会被超长昵称撑爆 */
   function shortName(u, def) {
@@ -731,23 +837,38 @@ window.Game = (function () {
   }
   /* 叫分 / 不叫 / 抢地主 / 加倍：以前只有语音，字幕上完全看不出是谁叫的、叫了几分。
      现在在对应玩家的头像旁边挂一块浮标，作用就跟出牌时那个「过」字一样，一眼能看到。 */
+  /* v111②：标识内叫分/加倍这一行拆成「文字」与「数字」两类，
+     CSS 按类分别上色：文字用昵称色（按身份），数字用农民剩张数数字色（金色）。
+     文案与空格完全不变（'叫 1 分' → '叫 ' + '1' + ' 分'），只是加了 span，
+     字号 / 行高 / 占位仍沿用 .btagm。 */
+  function bw(t) { return '<span class="bt">' + esc(t) + '</span>'; }
+  function bn(n) { return '<span class="bn">' + n + '</span>'; }
   function bidTag(i) {
     if (!S) return '';
-    /* v51：叫分 / 加倍「过程中」只显示跟「过」一样的大字标，
-       等本局结果定了，才把最终分数和是否加倍显示在昵称、身份标识旁边。 */
-    if (S.phase === 'bid' || S.phase === 'double' || S.phase === 'wait') return '';
+    /* v103：叫分 / 加倍【过程中】也要常驻显示每个人的最后一次动作。
+       旧版这里直接 return ''，导致「右上方叫 1 分」只有一闪而过的大字标，
+       轮到我时早已消失，看起来就是「叫的分没显示」。
+       现在座位侧栏一直挂着「叫 N 分 / 不叫 / 减 N 张 / 加倍」，直到本局定庄。 */
+    if (S.phase === 'wait') return '';
     var out = '';
     var bf = (bidFlash && Date.now() - bidFlash.t < 4000) ? bidFlash : null;
     var lastAct = null;
     for (var ai = bidLog.length - 1; ai >= 0; ai--) { if (bidLog[ai].i === i) { lastAct = bidLog[ai]; break; } }
-    var shown = lastAct || ((S.bid && S.bid.by === i) ? S.bid : (bf && bf.by === i ? bf : null));
+    /* v104：bid/double 阶段只认本局 bidLog / 本局 bidFlash，
+       不用 S.bid 兜底 —— 换局首包可能仍带上一局的最高分。 */
+    var inBidding = (S.phase === 'bid' || S.phase === 'double');
+    var shown = lastAct || (bf && bf.by === i ? bf : null) ||
+      (!inBidding && S.bid && S.bid.by === i ? S.bid : null);
     if (shown) {
-      out += '<span class="btagm">' + (S.cutMode
-        ? (shown.score ? ('减 ' + shown.score + ' 张') : '不叫')
-        : (shown.score ? ('叫 ' + shown.score + ' 分') : '不叫')) + '</span>';
+      /* v103：叫分阶段给标签加 .live，做成更醒目的金色实底，
+         定庄后仍是原来偏淡的样式，不喧宾夺主。 */
+      var live = (S.phase === 'bid' || S.phase === 'double') ? ' live' : '';
+      out += '<span class="btagm' + live + '">' + (S.cutMode
+        ? (shown.score ? (bw('减 ') + bn(shown.score) + bw(' 张')) : bw('不叫'))
+        : (shown.score ? (bw('叫 ') + bn(shown.score) + bw(' 分')) : bw('不叫'))) + '</span>';
     }
     if (S.doubled && S.doubled.indexOf(i) >= 0) {
-      out += '<span class="btagm dbl">加倍</span>';
+      out += '<span class="btagm dbl">' + bw('加倍') + '</span>';
     }
     return out;
   }
@@ -761,8 +882,7 @@ window.Game = (function () {
       var dn = (S.doubled || []).length;
       if (dn > lastDoubleN) {
         /* 谁加的倍就显示在谁那一侧，不再统一堆中间 */
-        var who = (S.doubled && S.doubled.length) ? S.doubled[S.doubled.length - 1] : null;
-        flashBigAct('加倍', 'dbl', who);
+        /* v108：加倍同样只由出牌区金框标常驻显示，不再重复闪大字 */
       }
       lastDoubleN = dn;
     } catch (e) { }
@@ -770,14 +890,28 @@ window.Game = (function () {
     var meU = S.seats[me];
     var ls = S.lastSeat || [];
 
+    /* v108：叫分 / 加倍阶段，出牌区【只显示一个】带金色框的动作标。
+       不叫 / 不加倍也用同一个金框标（原来是白色行楷「过」字），
+       三家（含我）共用这一段，样式统一、常驻不过期。 */
+    function bidActHTML(i) {
+      var lastB = null;
+      for (var bi = bidLog.length - 1; bi >= 0; bi--) { if (bidLog[bi].i === i) { lastB = bidLog[bi]; break; } }
+      var dbl = S.doubled && S.doubled.indexOf(i) >= 0;
+      var txt = '';
+      if (lastB) {
+        txt = S.cutMode
+          ? (lastB.score ? ('减 ' + lastB.score + ' 张') : '不叫')
+          : (lastB.score ? ('叫 ' + lastB.score + ' 分') : '不叫');
+      } else if (dbl) txt = '加倍';
+      if (!txt) return '';
+      return '<div class="pmine"><div class="pcards passed"><span class="bid-word">' +
+        esc(txt) + '</span></div></div>';
+    }
     /* 某人打出的牌 */
     function playedOf(i) {
-      /* v59：叫分阶段「不叫」也挂一个「过」字，跟出牌阶段一致 */
       if (S.phase === 'bid' || S.phase === 'double') {
-        var lastB = null;
-        for (var bi = bidLog.length - 1; bi >= 0; bi--) { if (bidLog[bi].i === i) { lastB = bidLog[bi]; break; } }
-        if (lastB && !lastB.score && Date.now() - (lastB.t || 0) < 5000)
-          return '<div class="pmine"><div class="pcards passed"><span class="pass-word">过</span></div></div>';
+        /* v104：本局还没人叫分 → 干净空桌，绝不 fallthrough 到上一局的牌 */
+        return bidActHTML(i);
       }
       var x = ls[i];
       if (x && x.cards && x.cards.length) {
@@ -801,28 +935,38 @@ window.Game = (function () {
         needTxt = '剩 ' + cnt + ' · 再出 ' + need + ' 张胜';
       }
       var act = (turnSeat(S) === i) ? ' act' : '';
-      /* v51：昵称 + 身份上下一列；叫分加倍结果 + 剩张数上下另一列。
-         左侧玩家副列在右，右侧玩家副列在左（CSS 用 row-reverse 翻过来）。 */
-      return '<div class="ts' + act + (cls ? ' ' + cls : '') + '">' +
+      var longTxt = (S.cutMode && S.landlord >= 0 && S.phase === 'play' && i !== S.landlord) ? needTxt : '';
+      /* v106：整块收窄、三标识放大；身份仍是铺在文字下面的底色层。 */
+      return '<div class="ts' + act + roleCls(i) + (cls ? ' ' + cls : '') + '">' +
+        roleTag(i) +
         '<div class="av">' + (u ? Avatar.svg(u.avatar, 26) : '') + '</div>' +
         '<div class="ts-i">' +
-          '<div class="ts-main"><div class="nm">' + (u ? esc(shortName(u, '空位')) : '空位') + '</div>' + roleTag(i) + '</div>' +
-          '<div class="ts-side">' + bidTag(i) + '<div class="cnt">' + needTxt + '</div></div>' +
+          '<div class="ts-rule"></div>' +
+          '<div class="ts-lines">' +
+            '<div class="ts-main"><div class="nm">' + (u ? esc(shortName(u, '空位')) : '空位') + '</div></div>' +
+            '<div class="ts-side">' + bidLine(i) + '</div>' +
+          '</div>' +
+          cntHTML(cnt, longTxt) +
         '</div>' +
-        (act && S.phase === 'play' ? '<div class="clock"><b>' + left + '</b></div>' : '') +
+        clockHTML(i, act, left) + autoTagHTML(i) +
         '</div>';
     }
     /* 我在右侧时的信息块（两人场用） */
     function mySeatHTML() {
       var cnt = S.counts[me];
       var act = (turnSeat(S) === me) ? ' act' : '';
-      return '<div class="ts me' + act + '">' +
+      return '<div class="ts me' + act + roleCls(me) + '">' +
+        roleTag(me) +
         '<div class="av">' + Avatar.svg(meU && meU.avatar, 26) + '</div>' +
         '<div class="ts-i">' +
-          '<div class="ts-main"><div class="nm">' + esc(shortName(meU, '我')) + '</div>' + roleTag(me) + '</div>' +
-          '<div class="ts-side">' + bidTag(me) + '<div class="cnt">剩 ' + cnt + ' 张</div></div>' +
+          '<div class="ts-rule"></div>' +
+          '<div class="ts-lines">' +
+            '<div class="ts-main"><div class="nm">' + esc(shortName(meU, '我')) + '</div></div>' +
+            '<div class="ts-side">' + bidLine(me) + '</div>' +
+          '</div>' +
+          cntHTML(cnt, '') +
         '</div>' +
-        (act && S.phase === 'play' ? '<div class="clock"><b>' + left + '</b></div>' : '') +
+        clockHTML(me, act, left) + autoTagHTML(me) +
         '</div>';
     }
     /* 一列 = 信息块 + 打出的牌。左侧：信息块在左、牌向右展开；
@@ -843,7 +987,14 @@ window.Game = (function () {
       return '';
     }
     function myPlayedHTML() {
+      /* v108：叫分 / 加倍阶段我方也用同一个【金框标】，与左右两家完全一致，
+         且不再依赖 myAct 的 6 秒过期（原来我方叫完就消失）。 */
+      if (S.phase === 'bid' || S.phase === 'double') {
+        return bidActHTML(me).replace(/^<div class="pmine"><div class="pcards passed">|<\/div><\/div>$/g, '') ||
+          myActHTML();
+      }
       var myRow = '';
+      /* v104：新局叫分阶段不显示上一局我打出的牌 */
       if (ls[me] && ls[me].cards && ls[me].cards.length) myRow = rowHTML(ls[me].cards);
       else if (S.last && S.last.by === me) myRow = rowHTML(S.last.cards);
       return myRow || myActHTML();
@@ -870,15 +1021,32 @@ window.Game = (function () {
       elMyP.classList.remove('hidden2');
       /* v74：轮到我出牌时，我方昵称/身份栏也亮金框（原来只有左右两家有） */
       elMy.classList.toggle('act', turnSeat(S) === me);
+      elMy.classList.toggle('is-lord', S.landlord >= 0 && S.landlord === me);
+      /* v107：未定庄时我方也算农民，与左右两家统一 */
+      elMy.classList.toggle('is-farmer', !(S.landlord >= 0 && S.landlord === me));
+      /* v108③：我方标识块与左右两家 seatHTML 完全同构 ——
+         同样的 role-bg / av / ts-i(竖线+两行+剩张) / clock，
+         去掉原来独有的 .sp / .mult（历史 CSS 已把它们 display:none，
+         留着只会让结构与另外两家不一样）。 */
       elMy.innerHTML =
-        '<div class="av">' + Avatar.svg(meU && meU.avatar, 28) + '</div>' +
+        roleTag(me) +
+        '<div class="av">' + Avatar.svg(meU && meU.avatar, 26) + '</div>' +
         '<div class="ts-i">' +
-          '<div class="ts-main"><div class="nm">' + esc(shortName(meU, '我')) + '</div>' + roleTag(me) + '</div>' +
-          '<div class="ts-side">' + bidTag(me) + '<div class="cnt">剩 ' + S.counts[me] + ' 张</div></div>' +
-        '</div><div class="sp"></div>' +
-        '<div class="mult">×' + S.multiplier + (S.letCount ? ' · 让' + S.letCount : '') + '</div>';
+          '<div class="ts-rule"></div>' +
+          '<div class="ts-lines">' +
+            /* v109①：我方与左右两家一样，昵称取 seats[i].nick（真实昵称），
+               由同一个 shortName 渲染；兜底也从「我」改成「玩家」，
+               不再出现我方写死一个「我」字、另外两家显示昵称的不一致。 */
+            '<div class="ts-main"><div class="nm">' + esc(shortName(meU, '玩家')) + '</div></div>' +
+            '<div class="ts-side">' + bidLine(me) + '</div>' +
+          '</div>' +
+          cntHTML(S.counts[me], '') +
+        '</div>' +
+        clockHTML(me, turnSeat(S) === me, left) + autoTagHTML(me);
       var myRow3 = myPlayedHTML();
-      elMyP.innerHTML = '<div class="pcards center">' + (myRow3 || '<span class="pass">—</span>') + '</div>';
+      /* v108：叫分阶段我方还没动作时留空，不要多一个「—」破折号 */
+      elMyP.innerHTML = '<div class="pcards center">' + (myRow3 ||
+        ((S.phase === 'bid' || S.phase === 'double') ? '' : '<span class="pass">—</span>')) + '</div>';
     } else {
       // 两人：对手在最左，我在最右，各自的牌朝中间展开
       var oI = me === 0 ? 1 : 0;
@@ -944,6 +1112,17 @@ window.Game = (function () {
      低分辨率下就被一路带到手牌上。这里用与 layoutRail 相同的
      「置 0 量一次 → 反推 css top」换算，兼容牌桌整体缩放。 */
   function layoutSeats() {
+    /* v115 R1：force-land（CSS 旋转 90°）下，下面这套「视口 rect → CSS top」
+       反推会把左右座位推出画面（实测 390×844 时 seatleft x=-91、
+       seatright x=376 超出视口）。旋转容器里直接用 CSS 默认的
+       left/right 4px + top 44px 就是正确的逻辑坐标，不重定位即可。 */
+    if (document.body.classList.contains('force-land')) {
+      ['#page-play .seatleft','#page-play .seatright'].forEach(function (q) {
+        var el = document.querySelector(q);
+        if (el) { el.style.removeProperty('top'); el.style.removeProperty('position'); }
+      });
+      return;
+    }
     var bar = document.getElementById('bottom-bar');
     var L = document.querySelector('#page-play .seatleft') || document.querySelector('.seatcol.left');
     var R = document.querySelector('#page-play .seatright') || document.querySelector('.seatcol.right');
@@ -981,6 +1160,23 @@ window.Game = (function () {
     try { layoutSeats(); } catch (e) { }
     var rail = document.getElementById('table-rail');
     if (!rail) return;
+    /* v115 R1：原生锁横屏失败、用 CSS rotate(90deg) 兜底（body.force-land）时，
+       视口是竖的(如 390×844)，但 #app 内部逻辑坐标系是横的(844×390)。
+       下面这套「视口坐标 → CSS top」反推只处理缩放、不处理旋转，算出的 top
+       会落到逻辑画面之外 —— 实测手机竖屏四颗快捷按钮 x=-51/-102，一半在屏外点不到。
+       这里改用 #app 的 CSS 尺寸（逻辑坐标）直接定位：右贴边 + 纵向 30%，
+       完全绕开视口/旋转换算；只在 force-land 生效，正常横屏路径一行不改。 */
+    if (document.body.classList.contains('force-land')) {
+      var appEl = document.getElementById('app');
+      var acs = appEl ? getComputedStyle(appEl) : null;
+      var logicalH = parseFloat(acs && acs.height) || 390;
+      rail.className = 'tablerail grid2';
+      rail.style.left = 'auto';
+      rail.style.right = '8px';
+      rail.style.bottom = 'auto';
+      rail.style.top = Math.round(logicalH * 0.30) + 'px';
+      return;
+    }
     var vh = VPH();
     var vw = VPW();
     var seat = document.querySelector('.seatcol.right .ts') ||
@@ -1425,9 +1621,7 @@ window.Game = (function () {
         Sfx.speak(txt);
       }
     }
-    flashBigAct((S && S.cutMode)
-      ? (n ? ('减 ' + n + ' 张') : '不叫')
-      : ((a.type === 'grab') ? '抢地主' : (n ? ('叫 ' + n + ' 分') : '不叫')), '', mySeat);
+    /* v108：我方叫分也只留出牌区一个金框标，不再闪大字 */
     myAct = (S && S.cutMode)
       ? { k: (n ? 'cut' : 'nocut'), txt: n ? ('减 ' + n + ' 张') : '不叫', t: Date.now() }
       : (n || a.type === 'grab')
@@ -1651,7 +1845,16 @@ window.Game = (function () {
       '</div>';
     el.querySelector('#tc-x').onclick = toggleTableChat;
     el.querySelector('#tc-send').onclick = tcSendText;
-    el.querySelector('#tc-in').addEventListener('keydown', function (e) { if (e.key === 'Enter') tcSendText(); });
+    /* v121 第十五轮：IME 选词期 Enter 不得当成发送（与主聊天同口径） */
+    (function () {
+      var ti = el.querySelector('#tc-in'), composing = false;
+      ti.addEventListener('compositionstart', function () { composing = true; });
+      ti.addEventListener('compositionend', function () { setTimeout(function () { composing = false; }, 0); });
+      ti.addEventListener('keydown', function (e) {
+        if (composing || e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') { e.preventDefault(); tcSendText(); }
+      });
+    })();
     el.querySelectorAll('[data-q]').forEach(function (b) {
       b.onclick = function () {
         var txt = QUICK[+b.dataset.q] || '';
@@ -1902,19 +2105,28 @@ window.Game = (function () {
           u = au.pathname + au.search;
       } catch (e) { }
       if (!u) return;
-      box.innerHTML = '<div class="bs-card">' +
-        '<span class="bs-close" aria-label="关闭">×</span>' +
-        '<span class="bs-nick">' + esc(nick || '表情') + '</span>' +
-        '<img alt="">' +
-        '<span class="bs-tip">点任意处立即关闭 · 3 秒后自动消失</span></div>';
+      /* v121 第十七轮（用户定夺）：屏幕上只显示动态表情本身 ——
+         昵称、关闭 ×、「点任意处关闭」提示全部不再生成；卡片底色/边框/阴影
+         在 app.css 第十七轮层去掉。点任意处关闭 + 3 秒淡出仍是 v61 口径。 */
+      box.innerHTML = '<div class="bs-card"><img alt=""></div>';
+      /* v121 第十七轮顺带修：renderSrc() 开头有「hidden 就 return」的保护，
+         而下面 data:/blob:/本地缓存命中这三条是【同步】调用 renderSrc 的。
+         以前 remove('hidden') 放在函数最后，导致这三条分支的 img.src 根本没被
+         设置（缓存命中的表情 / 本地导入的 blob 表情显示空白）。服务器 fetch 分支
+         是异步的，等回调回来时 hidden 已移除，所以一直正常、掩盖了这个问题。
+         现在在 renderSrc 之前就移除，异步分支中途被用户点关仍由回调里的
+         hidden 判断拦住，不会「关了又冒出来」。 */
+      box.classList.remove('hidden');
+      box.classList.remove('out');
       var img = box.querySelector('img');
       var failed = false;
       function fail(msg) {
         if (failed || !img || !img.parentNode) return;
         failed = true;
         img.style.display = 'none';
+        /* 加载失败仍给一行无底色小字，否则「什么都不出现」用户无从排查 */
         var t = document.createElement('span');
-        t.className = 'bs-tip';
+        t.className = 'bs-err';
         t.textContent = '表情加载失败：' + msg;
         img.parentNode.insertBefore(t, img.nextSibling);
       }
@@ -1985,8 +2197,7 @@ window.Game = (function () {
             fail('表情文件已失效（服务器无此文件）');
           });
       }
-      box.classList.remove('hidden');
-      box.classList.remove('out');
+      /* hidden / out 已在上面 renderSrc 之前移除（第十七轮顺序修复） */
       /* v73：这里不能再 clearTimeout —— renderSrc 里 onload 可能已启动 3 秒计时。
          只在 1.2 秒仍没 load 时兜底启动一次，避免大图永远挂着。 */
       setTimeout(function () { if (!img.__ok) startTimer(); }, 1200);

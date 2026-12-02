@@ -1,0 +1,14 @@
+=== 老数据 locOn=false 自愈真测（自包含）===
+服务根目录: /data/workspace/_v121final  端口: 18898
+  OK 服务可启动 / health 200
+  OK 注册老账号  -> 93192522
+  OK 改前确实是新版默认值 true  -> True
+  OK 已写入 db.json: locOn=false（模拟旧版落盘）
+  OK 重启后服务仍在
+  新版自愈后 loc:state = {'t': 'loc:state', 'on': True, 'at': 0, 'last': None, 'always': True}
+  OK loc:state 回 on:true
+  OK loc:state 回 always:true
+  重启后落盘 locOn = True
+  OK 自愈结果已落盘 true（等防抖 flush）
+
+=== 老数据自愈: 8 PASS / 0 FAIL ===

@@ -1,0 +1,44 @@
+=== A. 位置越权：无私密会话 / 第三方不能查删 ===
+  friend:search 回包: {'t': 'friend:search', 'q': '27371923', 'list': [{'pid': 'p40c98d91bc', 'uid': '27371923', 'nick': '黑夜的柴犬', 'avatar': {'seed': 91564, 'style': 0, 'hue': 156, 'hue2': 129, 'face': 4, 'acc': 0, 'ring': 
+  B pid = p40c98d91bc
+  OK A1 无私密会话 loc:get 被拒  -> {'t': 'loc:res', 'ok': False, 'err': '需先建立私密会话'}
+  OK A1 无私密会话 loc:hist 被拒  -> {'t': 'loc:hist', 'ok': False, 'err': '需先建立私密会话'}
+  OK A1 无私密会话 loc:histsave 被拒  -> {'t': 'loc:hist', 'ok': False, 'err': '需先建立私密会话'}
+  OK A2 有私密会话可查到位置  -> {'t': 'loc:res', 'ok': True, 'nick': '佛系的琥珀', 'loc': {'lat': 39.9087, 'lng': 116.3975, 'acc': 12, 'ts': 1796192382734}, 'onAt': 0}
+  OK A2 第三方 C 查不到（canViewLoc 生效）  -> {'t': 'loc:res', 'ok': False, 'err': '需先建立私密会话'}
+  OK A2 第三方 C 删不了历史  -> {'t': 'loc:hist', 'ok': False, 'err': '需先建立私密会话'}
+=== B. ★收藏：m.item 能否覆盖服务端 id/kind/ts（真因探测）===
+  OK 普通收藏有服务端 id  -> mmx5qkht2b4b840
+  OK ❗收藏回包 id 是否被客户端覆盖  -> mmx5qkhx9467d38
+  OK ❗收藏回包 kind 是否被客户端覆盖  -> text
+  OK ❗收藏回包 ts 是否被客户端覆盖  -> 1796192384445
+  OK ❗是否出现重复收藏 id  -> 重复数=0
+=== C. ★收藏：无体积上限（secret:send 有 64KB，fav:add 漏了？）===
+  OK ★ 300KB 单条收藏被拒（64KB 上限，与 secret:send 同口径）  -> {'t': 'err', 'msg': '收藏内容过大'}
+  OK 超大收藏 0.5s 内被拒（未拖住服务）  -> 耗时 0.16s
+  OK 超大收藏后服务仍 200  -> 200
+=== D. ★收藏：kind 未白名单 + 标签栏未转义（真 Chromium 渲染）===
+  OK ❗收藏分类标签出现注入的 img 元素  -> [{'t': '全部 1', 'fk': ''}, {'t': '文字 1', 'fk': 'text'}]
+  OK ❗分类标签 kind 被转义（不出现原始 <img）  -> [{'t': '全部 1', 'fk': ''}, {'t': '文字 1', 'fk': 'text'}]
+  OK ❗未触发注入脚本
+  OK 收藏面板无 JS 异常
+=== E. ★收藏：>120 条时是否静默丢（前端 slice(0,120)）===
+  收藏总数标签: 全部 141  实际渲染条数: 120  有提示: True
+  OK ❗>120 条时不是静默丢弃（有提示或全部渲染）  -> 渲染 120 条 / 标签 全部 141 / 提示 True
+=== F. 位置上报边界：脏坐标 / 高频 / 协议层关闭 ===
+  OK F 脏坐标不把服务打挂  -> 200
+  OK F 脏坐标未污染 last（仍是有效坐标或 null）  -> {'lat': 39.9, 'lng': 116.4, 'acc': 100000, 'ts': 1796192395994}
+  OK F 30 次高频上报后服务仍 200  -> 200
+  OK F 高频上报耗时正常（<4s）  -> 1.20s
+  OK ★ 协议层 loc:toggle on:false 已不能关掉上报（恒常开）  -> {'t': 'loc:state', 'on': True, 'at': 1796192397650, 'always': True}
+=== G. 打牌乱序 / 非法参数 ===
+  OK G 非法 rule / 乱序叫分 / 非法出牌 / 错 gid 后服务仍 200  -> 200
+  OK G 全程无服务端崩溃日志
+  OK G 崩溃后协议仍可响应
+=== H. 登录 / 身份边界 ===
+  OK H 无效 token 登录被拒  -> 401
+  OK H 无效 token 换身份被拒  -> 401
+=== I. 上传鉴权 / 无 token ===
+  OK I 无 token 上传被拒（401）  -> 401
+
+=== v121 边界/越权专项: 30 PASS / 0 FAIL ===

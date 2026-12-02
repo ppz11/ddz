@@ -1,0 +1,549 @@
+{
+ "res": {
+  "01_等待建房": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "02_叫分阶段": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "03_加倍阶段": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "04_打牌_轮到右家地主": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "05_打牌_轮到我": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "06_打牌_轮到左家": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "07_托管中_真人掉线": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "08_再来一局_新局叫分": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "09_结算弹框": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "1.0000",
+    "d": "1.0000",
+    "k": "1.000",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "10_大厅": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "0.9046",
+    "d": "0.9046",
+    "k": "0.905",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "11_聊天列表": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "0.9046",
+    "d": "0.9046",
+    "k": "0.905",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "12_我的": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "0.9046",
+    "d": "0.9046",
+    "k": "0.905",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "13_好友空间": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "0.9046",
+    "d": "0.9046",
+    "k": "0.905",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "14_聊天会话_消息气泡": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "0.9046",
+    "d": "0.9046",
+    "k": "0.905",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "15_系统通知会话": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "0.9046",
+    "d": "0.9046",
+    "k": "0.905",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  },
+  "16_位置查看弹窗": {
+   "tab": {
+    "ver": "v118",
+    "lay": "4",
+    "res": "0.9046",
+    "d": "0.9046",
+    "k": "0.905",
+    "borderTop": "dashed rgba(243, 201, 107, 0.26)",
+    "tabs": [
+     {
+      "txt": "大厅",
+      "dx": -0.0,
+      "borderLeft": "none"
+     },
+     {
+      "txt": "对战",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "聊天",
+      "dx": 0,
+      "borderLeft": "dashed"
+     },
+     {
+      "txt": "我的",
+      "dx": 0,
+      "borderLeft": "dashed"
+     }
+    ]
+   },
+   "ok": true,
+   "err": []
+  }
+ },
+ "fail": []
+}

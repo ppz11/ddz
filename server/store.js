@@ -1,6 +1,7 @@
 /* 极简 JSON 持久化：数据全部落在 data/db.json，无需数据库、无需编译原生模块 */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const UP_DIR = path.join(DATA_DIR, 'uploads');
@@ -55,10 +56,18 @@ function flush() {
   } catch (e) { console.error('[store] 写入失败', e.message); }
 }
 function nextId(p) { get().seq++; save(); return p + get().seq; }
+/* v114 定夺 2=A：上传文件 id 改成不可枚举的随机串。
+   原来 nextId('u') 产出 u1001 / u1002 …，任何人猜到号就能 GET /api/file/:id
+   把别人的聊天图片、语音、私密附件拖走（该接口因 <img src> 不带 token，
+   本轮按定夺只做「不可枚举」，不加鉴权，避免所有图片显示不出来）。
+   历史 u1001 之类的 id 仍原样存在 db.uploads 与磁盘上，读取完全兼容。 */
+function newUploadId() {
+  return 'u' + crypto.randomBytes(12).toString('hex');
+}
 
 /* 上传文件 */
 function putUpload(name, mime, buf, meta) {
-  const id = nextId('u');
+  const id = newUploadId();
   const ext = (path.extname(name) || '').replace(/[^\w.]/g, '').slice(0, 10);
   const file = id + ext;
   fs.writeFileSync(path.join(UP_DIR, file), buf);
@@ -122,7 +131,7 @@ function delUpload(id) {
 /* v68：分片上传合并完成后，直接把已经落盘的临时文件登记为上传文件。
    全程不把文件读进内存 —— 1GB 也只是一次 rename + 一条索引记录。 */
 function putUploadFromPath(name, mime, srcPath, size, meta) {
-  const id = nextId('u');
+  const id = newUploadId();
   const ext = (path.extname(name) || '').replace(/[^\w.]/g, '').slice(0, 10);
   const file = id + ext;
   const dest = path.join(UP_DIR, file);
@@ -136,5 +145,5 @@ function putUploadFromPath(name, mime, srcPath, size, meta) {
   return get().uploads[id];
 }
 
-module.exports = { get, save, flush, nextId, ensure, putUpload, putUploadFromPath,
+module.exports = { get, save, flush, nextId, newUploadId, ensure, putUpload, putUploadFromPath,
                    getUpload, recoverUpload, uploadPath, delUpload, UP_DIR, DATA_DIR };

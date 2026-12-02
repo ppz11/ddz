@@ -11,6 +11,8 @@ window.Chat = (function () {
      原来 `===` 比较失败 → 会话开着也把消息计成未读；后台补投还会重复 +1。 */
   function U(k) { return String(k == null ? '' : k); }
   var seenChat = new Set(), readAt = {}, histTimer = null, histTry = 0, histFor = '';
+  /* v121 第十六轮：全服上下线事件按 id 去重，避免弱网补投时铃震/角标重复累加 */
+  var seenSysEv = new Set();
   /* v96：服务端 contacts 从来不下发 lastText，列表预览一直是「点击开始聊天」。
      现在把每个会话最后一条消息记在本地，未接来电/新消息都能在列表里看到。 */
   var lastByUid = {};
@@ -68,6 +70,40 @@ window.Chat = (function () {
       paintFriends(m.list || [], 'list');
     });
     Net.on('friend:search', function (m) { paintFriends(m.list || [], 'search'); });
+    /* v121 第十五轮：系统通知会话显示【所有用户】的上线下线。
+       v121 第十六轮（用户定夺）：全服上下线也要弹通知栏 / 铃震 / 角标，
+       弹真实文案还是营销广告完全沿用既有三态口径：
+         · 该真人已被本机拉进好友空间（ChatRoute.has(pid)）→ 会话归好友空间 → 固定广告；
+         · 否则留在聊天界面 → 开隐私=广告，关隐私=真实「昵称：已上线 / 已离线」。
+       通知登记在系统通知会话的 key 下，打开该会话时 Chat.open 按 key 精确撤销、
+       角标归零；会话正开着且页面可见时按 v97 口径立刻消除（铃震已播、气泡仍在）。
+       presence 帧只负责在线状态点，不在这里重复弹，避免双响。 */
+    Net.on('sys:event', function (m) {
+      var e = m && m.ev; if (!e || !e.id) return;
+      if (seenSysEv.has(e.id)) return; seenSysEv.add(e.id);
+      if (seenSysEv.size > 800) seenSysEv = new Set(Array.from(seenSysEv).slice(-400));
+      var SYS = 'u_sys_notice';
+      var vmsg = { id: 'sysev_' + e.id, from: SYS, fromPid: 'p_sys_notice',
+        to: App.me().uid, ts: e.ts || Date.now(), read: false, kind: 'sysnotice',
+        online: e.online, whoPid: e.pid, sysAll: true,
+        text: (e.nick || '玩家') + (e.online ? ' 已上线' : ' 已离线') };
+      try { lastByUid[SYS] = vmsg; } catch (x) { }
+      try { renderList(); } catch (x) { }
+      var nkey = 'chat:' + SYS;
+      var inSecret = !!(window.ChatRoute && ChatRoute.has(e.pid));
+      try {
+        Display.notify(nkey, 'sysev_' + e.id, (e.nick || '玩家'),
+          (e.online ? '已上线' : '已离线'), inSecret ? 'secret' : 'chat');
+      } catch (x) { }
+      try {
+        var th = document.getElementById('thread');
+        if (U(cur) === SYS && document.visibilityState === 'visible' && th && th.offsetParent !== null)
+          Notifier.cancelByKey(nkey);
+      } catch (x) { }
+      if (U(cur) === SYS) {
+        try { Net.send({ t: 'chat:history', with: SYS }); } catch (x) { }
+      }
+    });
     Net.on('chat', function (m) {
       var msg = m.msg || {};
       /* v76 1A/3A：已迁到好友空间的人，本机聊天界面不再收、不计未读、不弹通知。
@@ -282,9 +318,11 @@ window.Chat = (function () {
       }
       var roomHtml = acts ? '<div class="croom">' + acts + '</div>' : '';
       // 在线状态以服务端为准：列表与会话内显示完全一致
-      var state = c.online
-        ? '<span class="st on">在线</span>'
-        : '<span class="st off">离线</span>';
+      var state = c.sys
+        ? '<span class="st on">系统</span>'
+        : (c.online
+          ? '<span class="st on">在线</span>'
+          : '<span class="st off">离线</span>');
       /* 内置测试助手：标出来，方便装机前试功能（发什么它回什么） */
       if (c.test) state = '<span class="st on" style="background:#2b6cb0">🧪 测试</span>';
       var pick = selMode === 'conv'
@@ -328,15 +366,24 @@ window.Chat = (function () {
       longPress(el, function () {
         var uid = el.dataset.uid;
         var c = contacts.filter(function (x) { return x.uid === uid; })[0] || {};
+        var sysRow = !!c.sys;
         App.sheet([
-          ['🗑 删除该会话', function () {
-            App.confirm('删除与「' + esc(c.nick || '玩家') + '」的会话？', '只在你这边删除，对方仍能看到', function () {
-              Net.send({ t: 'chat:delthread', with: uid });
-               unread[U(uid)] = 0; readAt[U(uid)] = Date.now();
-               if (U(cur) === U(uid)) close(); syncDot();
-              App.toast('会话已删除');
-            });
-          }],
+          sysRow
+            ? ['🧹 清空通知', function () {
+                App.confirm('清空全部系统通知？', '只在你这边清空', function () {
+                  Net.send({ t: 'chat:delthread', with: uid });
+                  unread[U(uid)] = 0; readAt[U(uid)] = Date.now(); syncDot();
+                  App.toast('通知已清空');
+                });
+              }]
+            : ['🗑 删除该会话', function () {
+                App.confirm('删除与「' + esc(c.nick || '玩家') + '」的会话？', '只在你这边删除，对方仍能看到', function () {
+                  Net.send({ t: 'chat:delthread', with: uid });
+                  unread[U(uid)] = 0; readAt[U(uid)] = Date.now();
+                  if (U(cur) === U(uid)) close(); syncDot();
+                  App.toast('会话已删除');
+                });
+              }],
           ['☑️ 多选删除', function () { enterConvSel(uid); }],
            ['✅ 标记已读', function () { unread[U(uid)] = 0; readAt[U(uid)] = Date.now(); renderList(); syncDot(); }]
         ]);
@@ -453,7 +500,7 @@ window.Chat = (function () {
     t.innerHTML =
       '<header><div class="back" id="th-back">‹</div><div class="a">' + Avatar.svg(c.avatar, 34) + '</div>' +
       '<div><div class="n">' + esc(c.nick || '玩家') + '</div><div class="s" id="th-st">' +
-      (c.online ? '在线' : '离线') + '</div></div>' +
+      (c.sys ? '系统' : (c.online ? '在线' : '离线')) + '</div></div>' +
       '<div style="flex:1"></div>' +
       '<div class="back" id="th-manage">管理</div>' +
       '<div class="back" id="th-call">📞</div>' +
@@ -500,6 +547,21 @@ window.Chat = (function () {
         }]];
       try { App.sheet(acts); } catch (e) { App.toast('UID：' + uid); }
     };
+    /* v102：系统通知会话「只读」= 不能发消息 / 不能打电话 / 不能加好友，
+       但【删除完全开放】：右上角「管理」多选删除、长按单条删除、
+       长按菜单「清空通知」三条都能用。
+       只隐藏不删除 DOM，open() 后面仍会给这些元素绑事件，删了会抛错。 */
+    var isSys = (String(uid) === 'u_sys_notice');
+    if (isSys) {
+      var cm = t.querySelector('.composer'); if (cm) cm.style.display = 'none';
+      ['th-call', 'th-vid', 'th-info'].forEach(function (k) {
+        var e2 = document.getElementById(k); if (e2) e2.style.display = 'none';
+      });
+      var ths = document.getElementById('th-st'); if (ths) ths.textContent = '系统通知';
+      /* 管理按钮必须保留：它是多选删除的入口 */
+      var mgb = document.getElementById('th-manage');
+      if (mgb) { mgb.style.display = ''; mgb.textContent = '管理'; }
+    }
     document.getElementById('th-call').onclick = function () { Call.start(uid, 'audio'); };
     document.getElementById('th-vid').onclick = function () { Call.start(uid, 'video'); };
     document.getElementById('c-send').onclick = sendText;
@@ -509,7 +571,15 @@ window.Chat = (function () {
     Nav.push(close, 'thread');
     bindVoice(document.getElementById('c-voice'));
     var inp = document.getElementById('c-input');
+    /* v121 第十五轮：中文/日文输入法选词时按 Enter 会派发 keydown(Enter)，
+       以前直接 sendText() 会把还在组合中的拼音串发出去，preventDefault 还会
+       打断输入法确认。compositionend 延后一拍清标志，兜住「end 先于 keydown」
+       的 WebView；isComposing / keyCode 229 再兜一层国产输入法。 */
+    var composing = false;
+    inp.addEventListener('compositionstart', function () { composing = true; });
+    inp.addEventListener('compositionend', function () { setTimeout(function () { composing = false; }, 0); });
     inp.addEventListener('keydown', function (e) {
+      if (composing || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); }
     });
     inp.addEventListener('input', function () { Net.send({ t: 'typing', to: uid }); });
@@ -546,7 +616,7 @@ window.Chat = (function () {
     if (!s || !cur) return;
     var c = contacts.filter(function (x) { return x.uid === cur; })[0];
     if (!c) return;
-    s.textContent = c.online ? '在线' : '离线';
+    s.textContent = c.sys ? '系统通知' : (c.online ? '在线' : '离线');
     s.className = 's ' + (c.online ? 'on' : 'off');
   }
   /* v41：新消息只 append 一个节点；整表 innerHTML 重建是滑动卡顿的主因 */
@@ -792,10 +862,12 @@ window.Chat = (function () {
             });
           }],
           ['☑️ 多选删除', function () { enterMsgSel(el.dataset.id); }],
-          ['🧹 清空整个会话', function () {
-            App.confirm('清空与该联系人的全部消息？', '只在你这边清空，对方仍能看到', function () {
+          ['🧹 清空' + (String(cur) === 'u_sys_notice' ? '通知' : '整个会话'), function () {
+            var sysc = (String(cur) === 'u_sys_notice');
+            App.confirm(sysc ? '清空全部系统通知？' : '清空与该联系人的全部消息？',
+              sysc ? '只在你这边清空' : '只在你这边清空，对方仍能看到', function () {
               Net.send({ t: 'chat:delthread', with: cur });
-              App.toast('会话已清空');
+              App.toast(sysc ? '通知已清空' : '会话已清空');
             });
           }]
         ]);
@@ -1164,7 +1236,12 @@ window.Chat = (function () {
       '<button data-p="emoji"' + (defP === 'emoji' ? ' class="on"' : '') + '>Emoji</button></div>' +
       '<div id="emo-synctip" style="font-size:10px;color:var(--sub);padding:2px 6px 4px">' + syncTip() + '</div>' +
       '<div class="grid' + (big ? ' big' : '') + '" id="emo-grid"></div>';
-    document.getElementById('thread').appendChild(panel);
+    var _th = document.getElementById('thread');
+    _th.appendChild(panel);
+    /* v121 第九轮：面板 z-index 70 盖住 composer(z60) → 发送键/输入框
+       在 elementFromPoint 下点不到，已输入的草稿也看不见。给 thread 加
+       class，让 composer 浮到面板之上（微信式：底部永远留着输入栏）。 */
+    _th.classList.add('emo-open');
     fill(defP);
     var add = document.getElementById('ep-add');
     if (add) add.onclick = openImport;
@@ -1219,10 +1296,18 @@ window.Chat = (function () {
       b.onclick = function () { sendSticker('emoji', b.dataset.i); };
     });
   }
-  function closePanel() { if (panel) { panel.remove(); panel = null; } }
+  function closePanel() {
+    if (panel) { panel.remove(); panel = null; }
+    var _t = document.getElementById('thread');
+    if (_t) _t.classList.remove('emo-open');
+  }
   /* v52：面板被「点空白关闭」全局脚本移除后，同步清掉闭包引用，
      否则再点表情按钮会先走 closePanel() 然后 return，要点两次才打得开。 */
-  document.addEventListener('ddz:panelclosed', function () { panel = null; });
+  document.addEventListener('ddz:panelclosed', function () {
+    panel = null;
+    var _t = document.getElementById('thread');
+    if (_t) _t.classList.remove('emo-open');
+  });
 
   /* 选中一张自定义/服务器表情后的统一发送逻辑 */
   function sendImported(file, pk, it) {
@@ -1369,6 +1454,9 @@ window.Chat = (function () {
   function ensureBar(kind) {
     var host = kind === 'conv' ? document.getElementById('page-chat') : document.getElementById('thread');
     if (!host) return null;
+    /* v101：多选消息时把输入栏藏起来，操作条不再压在输入框/表情/发送上 */
+    var th = document.getElementById('thread');
+    if (th) th.classList.toggle('sel-mode', kind === 'msg');
     var b = document.getElementById('selbar');
     if (!b) { b = document.createElement('div'); b.id = 'selbar'; host.appendChild(b); }
     else if (b.parentNode !== host) host.appendChild(b);
@@ -1396,6 +1484,7 @@ window.Chat = (function () {
   }
   function paintConvBar() {
     var old = document.getElementById('selbar');
+    var th0 = document.getElementById('thread'); if (th0) th0.classList.remove('sel-mode');
     if (selMode !== 'conv') { if (old) old.remove(); return; }
     ensureBar('conv');
   }
@@ -1407,6 +1496,7 @@ window.Chat = (function () {
   function exitSel() {
     selMode = null; selConvs.clear(); selMsgs.clear();
     var b = document.getElementById('selbar'); if (b) b.remove();
+    var th = document.getElementById('thread'); if (th) th.classList.remove('sel-mode');
   }
   function enterConvSel(first) {
     selMode = 'conv'; selConvs.clear();

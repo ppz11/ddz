@@ -1,0 +1,37 @@
+=== ① 三种玩法各跑 5 整局到结算 ===
+  OK [trio54] 5/5 局跑到 over
+  OK [trio54] 全程无引擎 err  -> null
+  OK [trio54] 结算结果存在  -> {"winner":2,"landlord":2,"winnerSide":"landlord","spring":false,"antiSpring":false,"bombCo
+  OK [trio54] 阶段覆盖 bid→(double)→play→over  -> bid/double/play
+  OK [trio54] 每步座位 == 引擎回合座位（162 步）  -> 0
+  OK [trio54] 步数合理不卡死  -> max=41 avg=32.4
+  OK [duo37] 5/5 局跑到 over
+  OK [duo37] 全程无引擎 err  -> null
+  OK [duo37] 结算结果存在  -> {"winner":1,"landlord":1,"winnerSide":"landlord","spring":false,"antiSpring":false,"bombCo
+  OK [duo37] 阶段覆盖 bid→(double)→play→over  -> bid/play
+  OK [duo37] 每步座位 == 引擎回合座位（119 步）  -> 0
+  OK [duo37] 步数合理不卡死  -> max=32 avg=23.8
+  OK [cut37] 5/5 局跑到 over
+  OK [cut37] 全程无引擎 err  -> null
+  OK [cut37] 结算结果存在  -> {"winner":0,"landlord":0,"winnerSide":"landlord","spring":false,"antiSpring":false,"bombCo
+  OK [cut37] 阶段覆盖 bid→(double)→play→over  -> bid/play
+  OK [cut37] 每步座位 == 引擎回合座位（112 步）  -> 0
+  OK [cut37] 步数合理不卡死  -> max=30 avg=22.4
+=== ② v121 新增：叫分回合校验（真 bug 修复验证）===
+  OK [trio54] 非当前回合抢叫被拒  -> 还没轮到你叫分
+  OK [trio54] 当前回合正常叫分通过
+  OK [duo37] 非当前回合抢叫被拒  -> 还没轮到你叫分
+  OK [duo37] 当前回合正常叫分通过
+  OK [cut37] 非当前回合抢叫被拒  -> 还没轮到你叫分
+  OK [cut37] 当前回合正常叫分通过
+=== ③ 出牌回合校验仍在（未被改坏）===
+  OK 非当前回合出牌被拒  -> 还没轮到你
+=== ④ 飞机只认 6/8/10 张（v102 口径回归）===
+  OK 纯飞机 6 张
+  OK 飞机各带单 8 张（plane1）  -> plane1
+  OK 飞机各带对 10 张（plane2）  -> plane2
+  OK 7 张不认
+  OK 9 张 3连纯飞机不认
+  OK 12 张 3连各带单不认
+
+=== 引擎回归: 31 PASS / 0 FAIL ===

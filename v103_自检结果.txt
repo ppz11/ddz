@@ -1,0 +1,71 @@
+v103 自检结果（全部对最终 zip 解压本体复跑，2026-11-26）
+
+① 语法 / 版本 / 双份一致性                          9/9
+   public/js/game.js、public/js/chat.js、server/server.js、shared/engine.js、
+   public/shared/engine.js、shared/ai.js、public/shared/ai.js 共 7 个 JS
+   node --check 全过；index.html content="v103"，css/js 均带 ?v=v103；
+   两份 engine / 两份 ai 逐字节一致。
+
+② v102 基线 vs v103 真 Chromium 对比                 26/26
+   叫分阶段（右家叫1分 / 左家过 / 轮到我）：
+     v102 右家 = 「右家小雨 | 剩 17 张 | —」 → 复现 bug（无 btag、无大字）
+     v103 右家 = 「右家小雨 | 叫 1 分 | 剩 17 张 | 叫 1 分」
+     侧栏 btag=['不叫','叫 1 分']（.live 金实底）、出牌区 bidWord=['叫 1 分']；
+     左家仍显示「过」且侧栏「不叫」。
+   play 轮到我：v102 my-info box-shadow=none / border=0px → 复现「没有金框」；
+     v103 = 3px 金色渐变描边 + ddzGoldFlow 流光 + ::before 虚线内框 +
+     ::after ddzGoldSweep 扫光 + 双层外发光。
+   play 轮到右家：左右座位 .ts.act 同为 3px 金边 + 流光。
+   尺寸：昵称 14→11px、剩张数 13→10px、信息块宽 223→217px；
+     打出的牌 44×62 → 56×80；中间出牌区 min-height 26→86px、
+     我的出牌区 0→58px；.played overflow-y=visible（牌不被裁）。
+   定位回归：v102 my-info rect [0,201,222,235]，v103 [0,197,233,235]
+     → left/bottom 完全一致，top 只因新增 3px 边框上移 4px、宽 +11px，
+     与手牌不重叠。
+
+③ 老矩阵回归                                      145/145
+   display 28/28、ops 23/23、cross 19/19、v98 按钮矩阵 75/75。
+
+④ 完整一局 → result → 金币 → 战绩 → 再来一局        10/10
+   winnerSide / coinDelta / coins / 战绩 +1 / 无 let46 / 再来一局重新发牌。
+   默认 thinkTime 2.7~3.3s 时 90 秒跑不完一整局（测试环境限制，非故障）；
+   在【仅测试副本】压到 25ms 后 10/10，发布包 ai.js 原样未动。
+
+合计 190 项全通过 / 0 失败。
+
+────────────────────────────────────────────────────────────
+本轮自查中抓到并修掉的 2 个「自己引入」的真问题（如实记录）
+
+A. 只改 --card-w 变量，牌其实没变大
+   历史覆盖层里有两条
+     width:calc(44px*var(--k,1))!important; height:calc(62px*var(--k,1))!important;
+     transform:none!important
+   把出的牌尺寸硬编码写死。第一次补丁只设了 --card-w/--card-h，
+   真浏览器量出来仍是 44×62 → 连 width/height 一起显式锁定才生效。
+   同时补 .played/.myplayed 足够高度 + overflow:visible，放大后的牌不被裁。
+
+B. 共用金框规则里的 position:relative 覆盖了 .myinfo 的 absolute
+   v44 覆盖层把 .myinfo 设成 position:absolute + left:1% + top:55%。
+   第一次补丁给「左右座位 + 我方」共用规则加了 position:relative!important，
+   双 id 优先级压过 v44 → my-info 被拉回文档流，rect 从 [0,201,222,235]
+   变成 [0,-42,388,-4]（挤到屏幕外、宽度撑到 388）。
+   已拆成两条：只有 .seatcol .ts.act 加 relative（承载伪元素），
+   .myinfo.act 不写 position，保留原 absolute。
+   用 v102 同环境 rect 对照断言锁死，最终结果见 ② 的「定位回归」。
+
+另外 3 处是测试脚本自身构造问题，不是产品缺陷，均已修正构造后复跑通过：
+· 静态页测量时 #main 默认 hidden / #boot 盖在最上 → .field 宽高为 0；
+  改为露出 #main、隐藏 #boot、把 #page-play 用 inline style 显示。
+· getComputedStyle 读 ::before/::after 时封装函数只接了 1 个参数，
+  实际读到的是元素本体 → 改成 (e,p) 两参。
+· 真实登录环境里 App 用 inline style 控页而不是 .hidden class，
+  仅 remove('hidden') 不生效 → 补 p.style.display='block'。
+
+边界（如实说明）：
+· 沙盒隔离端口 + 空库 + 真 server.js + 真 WS + 真实 Chromium（844×390 横屏），
+  没在真机 / GitHub runner 实跑。
+· 金框的流光动画、自定义牌面、真机 WebView 是否拿到 ?v=v103 的新 CSS，
+  仍需装到手机看一眼；不同厂商 WebView 对 mix-blend-mode:screen 的支持有差异，
+  不支持时扫光会退化为普通半透明高光，边框与流光渐变仍在。
+· 本轮只改前端 JS/CSS/版本号，server.js、shared/engine.js、shared/ai.js、
+  Java、workflow 逐字节未动 → 不用重启服务、不用重编译 APK。

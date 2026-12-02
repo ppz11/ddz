@@ -1,0 +1,99 @@
+=== A. 注册 / 登录 / 身份 ===
+  OK 注册 v121-A  -> 35228885
+  OK WS auth 建连 v121-A
+  OK 注册 v121-B  -> 20992495
+  OK WS auth 建连 v121-B
+  OK /api/login 复用 token
+  OK /api/reroll 换身份  -> 32602845
+  OK 旧昵称会话仍能路由（历史 UID 重定向）
+=== B. 大厅 / 联系人 / 加好友 ===
+  OK lobby 回包
+  OK friend:search 精确匹配（6=B）  -> {'t': 'contacts', 'list': [{'uid': 'u_sys_notice', 'nick': '📢 系统通知', 'pid': 'p_sys_notice', 'online': True, 'sys': True,
+  OK friend:list 回包
+  OK contacts 回包
+  OK user:find 回包
+=== C. 主聊天：发 / 历史 / 已读 / 删除 ===
+  OK B 收到 A 的真实消息（底层存真实）  -> {'t': 'chat', 'msg': {'text': 'v121 协议探针-真实内容', 'kind': 'text', 'id': 'mmx4rdynw652cd5', 'from': '32602845', 'fromPid': 
+  OK chat:history 可查
+  OK chat:readack 不报错
+  OK typing 不报错
+  OK chat:delthread 不报错
+  OK chat:reopen 不报错
+=== D. 好友空间私密会话 ===
+  OK secret:create 建房  -> {'t': 'secret:ok', 'has': True, 'rooms': [{'rid': 'sk_p18ccbb582c_p_echo_bot', 'otherPid': 'p_echo_bot', 'ts': 1796119349419, 'test': True, 
+  OK secret:rooms 可查
+  OK secret:persons 不报错
+  OK secret:status 不报错
+  OK secret:setpin 不报错
+  OK secret:unlock 不报错
+=== E. 系统通知：上下线不进好友会话 ===
+  OK 注册 v121-C  -> 53570172
+  OK WS auth 建连 v121-C
+  OK 上线产生系统/会话消息（不刷屏）  -> {'t': 'contacts', 'list': [{'uid': 'u_sys_notice', 'nick': '📢 系统通知', 'pid': 'p_sys_notice', 'online': True, 'sys': True,
+  OK u_sys_notice 系统会话可查历史
+  OK 系统会话可删除（v102 口径）
+=== F. 语音/视频来电：邀请 / 拒绝 / 超时未接 ===
+  OK B 收到视频邀请  -> {'t': 'call:invite', 'from': {'uid': '32602845', 'nick': '荔枝的旅鸽', 'avatar': {'seed': 99150, 'style': 4, 'hue': 9, 'hue2': 281, 'fa
+  OK call:accept 不报错
+  OK call:signal 转发不报错
+  OK call:cleared 不报错
+  OK B 收到语音邀请
+  OK 超时落未接消息（算未读）  -> {'t': 'call:timeout', 'mode': 'audio', 'callId': 'mmx4re922a6823f', 'callKey': 'call:32602845:mmx4re922a6823f', 'nick': '荔枝的旅鸽'}
+=== G. 位置：默认常开 / 上报 / 查看 / 历史 ===
+  OK loc:state 回包
+  OK v121 修正：新用户默认常开（on=true）  -> {'t': 'loc:state', 'on': True, 'at': 1796119361843, 'last': {'lat': 39.9087, 'lng': 116.3975, 'acc': 12, 'ts': 179613116
+  OK v121 修正：回包带 always 标记（无需再开开关）  -> {'t': 'loc:state', 'on': True, 'at': 1796119361843, 'last': {'lat': 39.9087, 'lng': 116.3975, 'acc': 12, 'ts': 179613116
+  OK 默认常开下 loc:report 直接落库（不先 toggle）  -> {'t': 'loc:state', 'on': True, 'at': 1796119361843, 'last': {'lat': 39.9087, 'lng': 116.3975, 'acc': 12, 'ts': 1796133309005}}
+  OK loc:toggle 开启
+  OK loc:report 3 次不触发死循环（回包不再引发重报）
+  OK loc:get 有回包（权限/未上报提示）  -> {'t': 'loc:res', 'ok': False, 'err': '无此好友'}
+  OK loc:hist 不报错
+  OK loc:perm 不报错
+  OK v121 恒常开：发 on:false 仍回 on:true  -> {'t': 'loc:state', 'on': True, 'at': 1796119361843, 'always': True}
+  OK owner:presence 不报错
+=== H. 上传 / 文件 / 表情 / 收藏 / 战绩 ===
+  OK 小文件上传带 token 成功  -> 200
+  OK 上传文件可回读  -> 8
+  OK Range 206 支持  -> 206
+  OK 无 token 上传被拒（v113 鉴权）  -> 401
+  OK 表情列表可拉  -> 200
+  OK WS fav:list 不报错
+  OK WS fav:add 不报错
+  OK WS fav:del 不报错
+  OK WS fav:clear 不报错
+  OK WS history 不报错
+  OK WS history:del 不报错
+  OK WS route:list 不报错
+  OK WS bot:level 不报错
+  OK WS bot:setlevel 不报错
+  OK ping/pong 心跳
+=== I. 建房 / 叫分 / 加倍 / 再来一局 ===
+  OK room:create 建房  -> {'t': 'room', 'gid': '490146', 'rule': 'trio54', 'n': 3, 'seats': [{'uid': '32602845', 'nick': '荔枝的旅鸽', 'avatar': {'seed': 99150, 'style': 4
+  OK 拿到 gid  -> 490146
+  OK room:join 加入
+  OK room:fillbots 补位
+  OK room:start 发牌进入 game（phase）  -> bid / hand=17
+  OK auto 数组：机器人不挂托管（B 方案）  -> []
+  OK game:bid 本回合叫 1 分成功  -> None
+  OK game:double 业务校验生效（不报内部错误）  -> {'t': 'err', 'msg': '当前不是加倍阶段'}
+  OK game:rematch 再来一局
+  OK room:resume 去重（11 项）
+  OK room:leave 离开
+  OK WS match 不报错
+  OK WS match:bot 不报错
+  OK WS match:cancel 不报错
+  OK WS room:active 不报错
+  OK WS room:away 不报错
+  OK WS room:chat 不报错
+  OK WS table:speaking 不报错
+  OK WS test:reset 不报错
+  OK room:invite 建房并推回执  -> {'t': 'room', 'gid': '721756', 'rule': 'trio54', 'n': 3, 'seats': [{'uid': '32602845', 'nick': '荔枝的旅鸽', 'avata
+  OK invite:join 用有效 gid 不报错
+=== J. 服务端配置 / 静态 ===
+  OK health ok
+  OK ice 无 TURN 时 relay=false + hint
+  OK 首页 v121
+  OK app.js 含 permGuide
+  OK secret.js 无业务确认框
+
+=== 协议回归结果: 87 PASS / 0 FAIL ===

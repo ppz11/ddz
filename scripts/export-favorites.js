@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const ADMIN = require('../server/admin-key.js');
 
 const ROOT = path.join(__dirname, '..');
 const DATA = path.join(ROOT, 'data');
@@ -18,7 +19,10 @@ const DB = path.join(DATA, 'db.json');
 const UP = path.join(DATA, 'uploads');
 const EXP = path.join(ROOT, 'export', 'favorites');
 
-function run() {
+function run(key) {
+  /* v121 第七轮：服务器上直接跑脚本也必须带管理员密码，
+     否则「没有 zyt 也能通过服务器导出」，绕过软件里的密码框。 */
+  ADMIN.requireKey(key);
   if (!fs.existsSync(DB)) throw new Error('找不到 ' + DB);
   const db = JSON.parse(fs.readFileSync(DB, 'utf8'));
   const persons = db.persons || {};
@@ -69,7 +73,9 @@ function run() {
     'files/          —— 收藏里引用到的语音、图片、视频实体文件，按类型分目录',
     '',
     '服务器固定地址：' + EXP,
-    '浏览器下载：    http://<你的服务器>:8080/api/export/favorites?key=6688',
+    '软件内导出：    好友空间 → 输入 6688 → 「⬇ 导出全部数据」→ 输入管理员密码',
+    '接口方式：      /api/export/favorites?token=<自己的token>&key=<管理员密码>',
+    '本机直接跑：    node scripts/export-favorites.js <管理员密码>',
     '拷回本地电脑：  scp -r root@<你的服务器>:' + out + ' ~/Desktop/',
     ''
   ].join('\n'));
@@ -85,7 +91,9 @@ function run() {
 }
 
 if (require.main === module) {
-  const r = run();
+  let r;
+  try { r = run(process.argv[2]); }
+  catch (e) { console.error('导出被拒绝：' + e.message); process.exit(1); }
   console.log('收藏条目：' + r.list.favorites + ' 条，媒体文件：' + r.list.media + ' 个');
   console.log('导出目录：' + r.dir);
   console.log(r.tar ? ('打包文件：' + r.tar) : '（本机没有 tar，直接 scp 上面那个目录即可）');

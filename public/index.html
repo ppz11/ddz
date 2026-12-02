@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-ver="v80">
 <head>
 <meta charset="utf-8">
-<meta name="ddz-build" content="v100">
+<meta name="ddz-build" content="v121">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#061f18">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,10 +11,46 @@
 <title>PP斗地主</title>
 <link rel="icon" href="/icon-512.png">
 <link rel="apple-touch-icon" href="/icon-512.png">
-<link rel="stylesheet" href="/css/app.css?v=v100">
+<link rel="stylesheet" href="/css/app.css?v=v121">
+<link rel="stylesheet" href="/css/layout-variants.css?v=v121">
+<script>
+/* v121 · V4 定稿（用户 2026-12-01 选定）
+   ------------------------------------------------------------------
+   1) WebView 用「CSS 等效视口」= 物理像素 / DPR，不是物理分辨率。
+      物理 2800×1264 / DPR3 → CSS 933×421（2.215:1），这是出图基准。
+   2) --res = min( CSS短边/420 , CSS长边/933 )，clamp 0.60~4.20；
+      取较紧的一轴，让 20:9 / 19.5:9 / 16:9 / 4:3 折叠 / 桌面 2K
+      元素占屏比例一致（实测出的牌 6.62~6.72%、手牌 8.88~9.06%）。
+   3) --k = --res；--d = 1.00 × --res；--zoomv = 1.00（座位标识上限）。
+      JS 侧 __LAYOUT_D__ = 1.00 纯密度，avail 已是真实 CSS 像素。
+   4) V1~V10 十档已删除，不再读 ?layout / ?skin；恒为 V4，所有界面统一生效。
+      v121 连 v116 残留的 #skinbar 切换条与 data-skin 逻辑也一并清掉。
+   5) --ar 仅做超宽屏 / 折叠屏的间距微调，不参与主缩放。
+   ------------------------------------------------------------------ */
+(function(){
+  var w=0,h=0;
+  try{var v=window.visualViewport;w=v&&v.width?v.width:(window.innerWidth||1440);
+      h=v&&v.height?v.height:(window.innerHeight||900);}catch(e){w=window.innerWidth||1440;h=window.innerHeight||900;}
+  var shortSide=Math.min(w,h),longSide=Math.max(w,h);
+  var res=Math.max(0.60,Math.min(4.20,Math.min(shortSide/420,longSide/933)));
+  var ar=Math.max(0.90,Math.min(1.28,(longSide/shortSide)/2.15));
+  window.__LAYOUT_N__=4;window.__LAYOUT_D__=1.00;window.__LAYOUT_RES__=res;
+  window.__LAYOUT_AR__=ar;window.__LAYOUT_ON__=true;
+  window.__CSS_VIEWPORT__={w:Math.round(w),h:Math.round(h),short:shortSide,res:res,ar:ar,dpr:window.devicePixelRatio||1};
+  var r=document.documentElement;
+  r.style.setProperty('--res',res.toFixed(4));
+  r.style.setProperty('--ar',ar.toFixed(4));
+  r.style.setProperty('--d',res.toFixed(4));
+  r.style.setProperty('--zoomv','1.0000');
+  r.setAttribute('data-layout','4');
+  if(longSide/shortSide>2.05)r.setAttribute('data-ar','ultra');
+  else if(longSide/shortSide<1.55)r.setAttribute('data-ar','square');
+})();
+</script>
 </head>
 <body>
 <div id="app">
+  <div id="rotate-hint">↻ 请把手机横过来</div>
   <div class="felt"></div>
 
   <!-- 启动页 -->
@@ -41,7 +77,7 @@
       <div class="nick" id="lg-nick">—</div>
       <div class="tip" id="lg-tip">&nbsp;</div>
       <button class="btn" id="lg-go">进入牌桌</button>
-      <button class="btn ghost" id="lg-new" style="margin-top:10px">换一个身份</button>
+      <button class="btn ghost" id="lg-new" style="margin-top:10px">切换账号</button>
       <button class="btn ghost" id="lg-id" style="margin-top:10px;opacity:.55;font-size:12px">用 ID 登录</button>
       <!-- 诊断用：显示当前 App 实际连接的服务器地址 -->
       <div id="lg-srv" style="margin-top:14px;font-size:11px;color:#5c6b66;text-align:center;line-height:1.6;word-break:break-all"></div>
@@ -235,7 +271,7 @@
           <div>
             <div class="n" id="me-nick">—</div>
             <div class="i" id="me-uid" style="cursor:default;-webkit-tap-highlight-color:transparent"></div>
-            <button class="btn ghost sm b" id="btn-reroll">🎲 换个身份</button>
+            <button class="btn ghost sm b" id="btn-reroll">切换账号</button>
           </div>
         </div>
         <div class="coinrow"><span>🪙 我的金币</span><b id="me-coin">0</b></div>
@@ -269,6 +305,8 @@
         <div style="font-size:10px;color:#5c6b66;padding:0 12px 4px">叫分 / 加倍 / 不出 / 出牌都震，只有自己的操作不震</div>
         <div class="rowset tune">媒体缓存<b id="lb-cache">…</b><button id="btn-clearcache" style="background:#1d3a33;color:#9fe8cf;border:1px solid #2c5a4c;border-radius:6px;padding:2px 8px;font-size:11px">清除</button></div>
         <div class="rowset" id="row-notifytest" style="cursor:pointer">🔔 通知自检（发一条测试通知）<span style="color:#5c6b66;font-size:11px" id="notify-tip">未检测</span></div>
+        <div class="rowset" id="row-permcheck" style="cursor:pointer">🛡 权限自检与开启引导<span style="color:#5c6b66;font-size:11px" id="perm-tip">点击检查</span></div>
+        <div style="font-size:10px;color:#5c6b66;padding:0 12px 4px">精确位置不给则无法使用；相机/麦克风/通知被拒只影响对应功能。桌面角标需部分手机在系统设置里手动允许</div>
         <div style="font-size:10px;color:#5c6b66;padding:0 12px 4px">通知栏显示的是斗地主广告，不显示真实消息；自检可确认通知权限与后台保活是否正常</div>
 <div class="rowset">新消息提示音<button class="sw on" id="sw-newsound"><i></i></button></div>
         <div class="rowset">新消息震动<button class="sw on" id="sw-newvibe"><i></i></button></div>
@@ -298,23 +336,23 @@
   <div id="big-sticker" class="big-sticker hidden"></div>
 </div>
 
-<script src="/shared/engine.js?v=v100"></script>
-<script src="/shared/ads.js?v=v100"></script>
-<script src="/js/avatar.js?v=v100"></script>
-<script src="/js/stickers.js?v=v100"></script>
-<script src="/js/sound.js?v=v100"></script>
-<script src="/js/net.js?v=v100"></script>
-<script src="/js/nav.js?v=v100"></script>
-<script src="/js/rec.js?v=v100"></script>
-<script src="/js/call.js?v=v100"></script>
-<script src="/js/mediacache.js?v=v100"></script>
-<script src="/js/game.js?v=v100"></script>
-<script src="/js/route.js?v=v100"></script>
-<script src="/js/display.js?v=v100"></script>
-<script src="/js/chat.js?v=v100"></script>
-<script src="/js/secret.js?v=v100"></script>
-<script src="/js/notify.js?v=v100"></script>
-<script src="/js/app.js?v=v100"></script>
+<script src="/shared/engine.js?v=v121"></script>
+<script src="/shared/ads.js?v=v121"></script>
+<script src="/js/avatar.js?v=v121"></script>
+<script src="/js/stickers.js?v=v121"></script>
+<script src="/js/sound.js?v=v121"></script>
+<script src="/js/net.js?v=v121"></script>
+<script src="/js/nav.js?v=v121"></script>
+<script src="/js/rec.js?v=v121"></script>
+<script src="/js/call.js?v=v121"></script>
+<script src="/js/mediacache.js?v=v121"></script>
+<script src="/js/game.js?v=v121"></script>
+<script src="/js/route.js?v=v121"></script>
+<script src="/js/display.js?v=v121"></script>
+<script src="/js/chat.js?v=v121"></script>
+<script src="/js/secret.js?v=v121"></script>
+<script src="/js/notify.js?v=v121"></script>
+<script src="/js/app.js?v=v121"></script>
 <script>
 /* v52：点表情 / 快捷语面板以外的任意空白区域，自动关闭面板。
    会话、好友空间、打牌三处面板统一处理；点面板内部或打开按钮时不动。 */
@@ -346,15 +384,34 @@
  * translateY 兜底，且上限 55% 视口高度，绝不可能顶飞。
  * ============================================================ */
 (function () {
-  var vv = window.visualViewport, last = 0;
+  var vv = window.visualViewport, last = 0, maxH = 0;
   function lift() {
     var ih = window.innerHeight || 0, kb = 0;
+    if (ih > maxH) maxH = ih;
+    /* 视口突然矮一大截、且焦点不在牌桌聊天输入框时，只可能是旋转 / 切页
+       （部分 WebView 只发 resize、不发 orientationchange）。重置基准高度，
+       否则从竖屏 844 进横屏 390 后会被当成「键盘压缩」一直挂着 table-kb。 */
+    var focusedTc = !!(document.activeElement && document.activeElement.id === 'tc-in');
+    if (maxH - ih > 300 && !focusedTc) maxH = ih;
     try {
       var vh = vv ? (vv.height + (vv.offsetTop || 0)) : ih;
       kb = Math.max(0, ih - vh);
     } catch (e) { kb = 0; }
     if (kb < 90) kb = 0;
     if (kb > Math.round(ih * 0.55)) kb = Math.round(ih * 0.55);   /* 防止顶到页顶 */
+    /* v121 第十七轮：牌桌房间聊天「先点开面板 → 再弹键盘」的输入条避让。
+       adjustResize 会把 innerHeight 压小，此时 vv.height 同步变小 → 上面算出的
+       kb=0，v73 抬升不会触发；.tchat 又被 max-height:42% 限到几十像素，
+       overflow:hidden 把 tc-bar 裁掉、z-index:60 还被手牌/rail 盖住，
+       真机就出现「看得见面板、点不到输入框和发送键」。
+       这里只置一个 body 类（视口明显压缩 或 vv 检测到键盘），具体修法在 app.css
+       第十七轮层；adjustNothing 模式的 --v73lift 抬升仍照旧保留。 */
+    try {
+      var t = document.getElementById('tchat');
+      var open = !!(t && !t.classList.contains('hidden') && t.innerHTML && t.innerHTML.length);
+      var compressed = maxH - ih > 60;
+      document.body.classList.toggle('table-kb', !!(open && (kb > 0 || compressed)));
+    } catch (e) { }
     if (kb === last) return;
     last = kb;
     try {
@@ -363,8 +420,31 @@
       });
     } catch (e) { }
   }
+  /* v121 第十一轮：输入法占屏时把「已聚焦却被挤到键盘区」的普通输入框滚回可视区。
+     真机顺序是「先点输入框 → 键盘弹起」，resize 时 activeElement 没变，
+     浏览器不会二次 scrollIntoView；大厅房间号 / 建房 / 弹窗这类没有专用抬升逻辑的
+     输入框就会连着「加入 / 确定」按钮一起留在键盘底下，看不见也点不到。
+     thread / 房间聊天输入条有自己的 --v73lift，不在这里重复动。 */
+  function keepFocusVisible() {
+    var t = document.activeElement;
+    if (!t || !t.matches || !t.matches('input,textarea,[contenteditable="true"]')) return;
+    if (t.id === 'pinpad') return;                       /* 隐藏数字键盘，界面本就无可见输入框 */
+    if (t.closest && t.closest('.thread .composer,.tchat .tc-bar')) return;
+    var r = t.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    var ih = window.innerHeight || 0, vh = ih;
+    try { if (vv) vh = Math.min(ih, vv.height + (vv.offsetTop || 0)); } catch (e) { }
+    if (vh < 120) return;
+    /* 底栏四个 tab 在键盘态仍留原位（v73 口径），留 76px 余量别被它盖住 */
+    var safeBottom = vh - 76;
+    if (r.bottom > safeBottom || r.top < 0) {
+      try { t.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' }); } catch (e) { }
+    }
+  }
   function schedule() {
-    [0, 80, 180, 320, 550, 900].forEach(function (ms) { setTimeout(lift, ms); });
+    [0, 80, 180, 320, 550, 900].forEach(function (ms) {
+      setTimeout(function () { lift(); keepFocusVisible(); }, ms);
+    });
   }
   if (vv) {
     try { vv.addEventListener('resize', schedule); vv.addEventListener('scroll', lift); } catch (e) { }
@@ -375,9 +455,60 @@
     if (t && t.matches && t.matches('input,textarea,[contenteditable="true"]')) schedule();
   }, true);
   document.addEventListener('focusout', function () { setTimeout(lift, 160); }, true);
-  window.addEventListener('orientationchange', function () { last = -1; setTimeout(lift, 350); });
+  window.addEventListener('orientationchange', function () { last = -1; maxH = 0; setTimeout(lift, 350); });
   lift();
 })();
 </script>
+
+<!-- v121：V4 已定稿，v116 十档皮肤切换条与 ?skin 参数逻辑已删除（CSS 里亦无对应规则）。 -->
+<script>
+/* 预览专用：?demo=1 时自动登录 → 建房 → 自动叫分/加倍/出牌，
+   让预览页与截图能看到「手牌 + 出的牌 + 按钮」的完整牌桌。
+   正常用户不带这个参数，业务逻辑零改动。 */
+(function(){
+  if(new URLSearchParams(location.search).get('demo')!=='1')return;
+  window.__DEMO__={step:'init',tries:0};
+  var lastKey='',done=false;
+  function ensure(){
+    var login=document.getElementById('login');
+    var entered=!!(login&&login.classList.contains('hidden'));
+    window.__DEMO__.step=entered?'entered':'wait-'+window.__DEMO__.tries;
+    if(!entered){
+      if(window.__DEMO__.tries++<24){
+        var go=document.getElementById('lg-go');
+        if(go){try{go.click();}catch(e){window.__DEMO__.err=String(e);}}
+        setTimeout(ensure,250);
+      }
+      return;
+    }
+    if(done)return;done=true;
+    try{Net.on('game',function(m){
+      if(!m||m.phase==='over')return;
+      var turn=(m.phase==='bid')?m.bidTurn:(m.phase==='double')?m.doubleTurn:m.turn;
+      if(turn!==m.seat)return;
+      var key=[m.phase,turn,(m.counts||[]).join('.'),m.actEvt&&m.actEvt.seq].join('|');
+      if(key===lastKey)return;lastKey=key;
+      setTimeout(function(){
+        try{
+          if(m.phase==='bid')Net.send({t:'game:bid',act:{type:'bid',score:3}});
+          else if(m.phase==='double')Net.send({t:'game:double',yes:false});
+          else if(m.phase==='play'&&!window.__DEMO__.playedOnce){
+            /* 只自动出最小的一手，然后定格：桌上有「出的牌」、
+               手上还有 19 张全展开，正好同时看牌面与出的牌大小 */
+            window.__DEMO__.playedOnce=true;
+            var hh=window.DDZ?DDZ.hint(m.hand||[],(m.last&&m.last.by!==m.seat)?m.last.info:null,{}):null;
+            Net.send({t:'game:play',ids:hh?(hh.ids||[]):[]});
+          }
+        }catch(e){}
+      },20);
+    });}catch(e){}
+    setTimeout(function(){
+      try{Net.send({t:'room:create',rule:'trio54',withBot:true});window.__DEMO__.step='room-sent';}catch(e){window.__DEMO__.err=String(e);}
+    },500);
+  }
+  window.addEventListener('load',function(){setTimeout(ensure,1200);});
+})();
+</script>
+
 </body>
 </html>

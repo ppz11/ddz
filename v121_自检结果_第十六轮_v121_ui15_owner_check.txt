@@ -1,0 +1,35 @@
+=== 1. 三个真账号登录（产生 presenceLog） ===
+  OK 注册 A  -> 38377820
+  OK 注册 B  -> 42380167
+  OK 注册 C  -> 69591321
+  OK ★ A/B/C 三个不同真人 pid  -> pf936b615b4 / p64872e8cb5 / p0ddb2f89ae
+  OK ★ 服务端 presenceLog 里确实有陌生人 C（否则「不含 C」是假通过）  -> C=p0ddb2f89ae 日志尾部=['p9e6c4824ce', 'p9fe34fa394', 'pf936b615b4', 'p64872e8cb5', 'p0ddb2f89ae']
+  OK ★ 服务端 presenceLog 里确实有好友 B
+
+=== 2. 第十五轮：6688 只是位置开关，与上下线完全无关 ===
+  OK ★ 6688 回包 scope=sysnotice 且 list 为空  -> scope=sysnotice 条数=0
+  OK ★ 不含本人 / 好友 / 陌生人任何人的记录
+  OK ★ 错口令同样只拿到空列表（不再有口令可查上下线）  -> {'t': 'owner:presence', 'ok': True, 'scope': 'sysnotice', 'list': []}
+  OK ★ 管理员密码也不走这条链路（导出另走一次性票据）  -> {'t': 'owner:presence', 'ok': True, 'scope': 'sysnotice', 'list': []}
+  OK ★ 加好友后仍查不到任何上下线记录  -> {'t': 'owner:presence', 'ok': True, 'scope': 'sysnotice', 'list': []}
+  OK ★ 任何登录用户都拿不到别人的上下线记录  -> {'t': 'owner:presence', 'ok': True, 'scope': 'sysnotice', 'list': []}
+
+=== 3. 导出链路不受 C 影响（6688 不行 / zyt 才行） ===
+  OK ★ 6688 不能换导出票据  -> HTTP 403 b'{"err":"\xe5\x8f\xa3\xe4\xbb\xa4\xe4\xb8\x8d\xe5\xaf\xb9"}'
+  OK ★ zyt 仍能换到一次性票据  -> HTTP 200 b'{"ticket":"b3fcfe83d77a340aeb3aba3e088258eb7827603b","expiresIn":60}'
+  OK ★ 不带 token 仍被拒  -> HTTP 401
+
+=== 4. 删除消息 / 删会话 / 重开后历史不复活（单向） ===
+  OK ★ B 真发出 3 条并被回显（拿到 id）  -> ['mmx5qh5g5119f47', 'mmx5qh6aaf43a2c', 'mmx5qh73od37c99']
+  OK ★ A 拉历史拿到 3 条  -> 3
+  OK ★ 批量删 2 条后回拉只剩 1 条（不复活）  -> ['mmx5qh73od37c99']
+  OK ★ 单向删除：B 侧 3 条仍在  -> 3
+  OK ★ 删整个会话后回拉为空
+  OK ★ 从好友重新发起后，老消息仍不复活（epoch）
+  OK ★ 重开后新消息仍能正常收到（epoch 只挡老消息）  -> ['chat:history', 'chat']
+
+=== 5. 越权与畸形帧（顺手回归） ===
+  OK ★ 与陌生人 C 拉历史返回空（不泄露别人会话）
+  OK ★ 畸形收藏 kind 不触发异常（服务仍活）
+
+=== v121 第十五轮A 6688解绑+删除回拉专项: 24 PASS / 0 FAIL ===

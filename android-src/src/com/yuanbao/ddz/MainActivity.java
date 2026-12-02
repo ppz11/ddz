@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
                         }, REQ_PERM);
                     }
                 }
-                // 用户已在 App 内点过「我同意，开启」，这里放行给网页
+                // v121 Q7=B：已去掉 App 内业务确认框，原生精确位置权限已由门禁保证
                 callback.invoke(origin, true, false);
             }
 

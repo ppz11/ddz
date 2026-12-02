@@ -1,0 +1,73 @@
+  OK ★ 两个真账号登录  -> 26953037 / 31767675
+
+=== ① 聊天界面：#c-input / #c-send（竖屏 390×844） ===
+  OK ★ 聊天会话真打开
+  OK 聊天 KB=300 · 键盘态 innerHeight 真等于可视区高  -> 544
+  OK 聊天 KB=300 · 输入框完整在可视区内  -> {'found': True, 'rect': [56, 427, 186, 40], 'inside': True, 'hitSelf': True, 'chain': 'DIV#c-input < DIV# < DIV#thread < DIV#pages'}
+  OK 聊天 KB=300 · 发送键完整在可视区内  -> {'found': True, 'rect': [342, 429, 38, 38], 'inside': True, 'hitSelf': True, 'chain': 'DIV#c-send < DIV# < DIV#thread < DIV#pages'}
+  OK 聊天 KB=300 · 输入框中心点命中自身（未被遮挡）  -> DIV#c-input < DIV# < DIV#thread < DIV#pages
+  OK 聊天 KB=300 · 发送键中心点命中自身（未被遮挡）  -> DIV#c-send < DIV# < DIV#thread < DIV#pages
+  OK 聊天 KB=300 · 键盘态真能敲进文字  -> KB17_792db
+  OK 聊天 KB=300 · 键盘态点发送真发出 chat 帧  -> [{'t': 'chat', 'to': '31767675', 'msg': {'kind': 'text', 'text': 'KB17_792db'}}]
+  OK 聊天 KB=400 · 键盘态 innerHeight 真等于可视区高  -> 444
+  OK 聊天 KB=400 · 输入框完整在可视区内  -> {'found': True, 'rect': [56, 327, 186, 40], 'inside': True, 'hitSelf': True, 'chain': 'DIV#c-input < DIV# < DIV#thread < DIV#pages'}
+  OK 聊天 KB=400 · 发送键完整在可视区内  -> {'found': True, 'rect': [342, 329, 38, 38], 'inside': True, 'hitSelf': True, 'chain': 'DIV#c-send < DIV# < DIV#thread < DIV#pages'}
+  OK 聊天 KB=400 · 输入框中心点命中自身（未被遮挡）  -> DIV#c-input < DIV# < DIV#thread < DIV#pages
+  OK 聊天 KB=400 · 发送键中心点命中自身（未被遮挡）  -> DIV#c-send < DIV# < DIV#thread < DIV#pages
+  OK 聊天 KB=400 · 键盘态真能敲进文字  -> KB17_c7842
+  OK 聊天 KB=400 · 键盘态点发送真发出 chat 帧  -> [{'t': 'chat', 'to': '31767675', 'msg': {'kind': 'text', 'text': 'KB17_c7842'}}]
+  OK ★ 键盘收起后聊天输入栏复原
+
+=== ② 好友空间：#s-input / #s-send（竖屏 390×844） ===
+  OK ★ A 真进好友空间
+  OK ★ 好友空间会话真打开  -> sk_p61f5a26b28_pdb107ed60f
+  OK 好友空间 KB=300 · 键盘态 innerHeight 真等于可视区高  -> 544
+  OK 好友空间 KB=300 · 输入框完整在可视区内  -> {'found': True, 'rect': [58, 455, 178, 42], 'inside': True, 'hitSelf': True, 'chain': 'INPUT#s-input < DIV#s-composer < DIV#s-body < DIV#secret-root'}
+  OK 好友空间 KB=300 · 发送键完整在可视区内  -> {'found': True, 'rect': [340, 466, 40, 21], 'inside': True, 'hitSelf': True, 'chain': 'BUTTON#s-send < DIV#s-composer < DIV#s-body < DIV#secret-root'}
+  OK 好友空间 KB=300 · 输入框中心点命中自身（未被遮挡）  -> INPUT#s-input < DIV#s-composer < DIV#s-body < DIV#secret-root
+  OK 好友空间 KB=300 · 发送键中心点命中自身（未被遮挡）  -> BUTTON#s-send < DIV#s-composer < DIV#s-body < DIV#secret-root
+  OK 好友空间 KB=300 · 键盘态真能敲进文字  -> KB17_34d44
+  OK 好友空间 KB=300 · 键盘态点发送真发出 secret:send 帧  -> [{'t': 'secret:send', 'rid': 'sk_p61f5a26b28_pdb107ed60f', 'msg': {'kind': 'text', 'text': 'KB17_34d44'}}]
+  OK 好友空间 KB=400 · 键盘态 innerHeight 真等于可视区高  -> 444
+  OK 好友空间 KB=400 · 输入框完整在可视区内  -> {'found': True, 'rect': [58, 355, 178, 42], 'inside': True, 'hitSelf': True, 'chain': 'INPUT#s-input < DIV#s-composer < DIV#s-body < DIV#secret-root'}
+  OK 好友空间 KB=400 · 发送键完整在可视区内  -> {'found': True, 'rect': [340, 366, 40, 21], 'inside': True, 'hitSelf': True, 'chain': 'BUTTON#s-send < DIV#s-composer < DIV#s-body < DIV#secret-root'}
+  OK 好友空间 KB=400 · 输入框中心点命中自身（未被遮挡）  -> INPUT#s-input < DIV#s-composer < DIV#s-body < DIV#secret-root
+  OK 好友空间 KB=400 · 发送键中心点命中自身（未被遮挡）  -> BUTTON#s-send < DIV#s-composer < DIV#s-body < DIV#secret-root
+  OK 好友空间 KB=400 · 键盘态真能敲进文字  -> KB17_20884
+  OK 好友空间 KB=400 · 键盘态点发送真发出 secret:send 帧  -> [{'t': 'secret:send', 'rid': 'sk_p61f5a26b28_pdb107ed60f', 'msg': {'kind': 'text', 'text': 'KB17_20884'}}]
+  OK ★ 键盘收起后好友空间输入栏复原
+
+=== ③ 打牌房间聊天：#tc-in / #tc-send（横屏 844×390） ===
+  OK ★ 牌桌账号真登录（横屏视口）  -> 57225138
+  OK ★ 真建房进牌桌
+  OK ★ 真推进到打牌阶段
+  OK ★ 房间聊天面板真打开
+  OK ★ 竖屏→横屏（无 orientationchange）不误判键盘态  -> {'h': 390, 'cls': 'in-play land'}
+  OK 牌桌 KB=140 · 本轮开始前聊天面板真打开
+  OK 牌桌 KB=140 · table-kb 键盘态类已置位
+  OK 牌桌 KB=140 · 键盘态 innerHeight 真等于可视区高  -> 250
+  OK 牌桌 KB=140 · 输入框完整在可视区内  -> {'found': True, 'rect': [480, 184, 321, 29], 'inside': True, 'hitSelf': True, 'chain': 'INPUT#tc-in < DIV# < DIV#tchat < SECTION#page-play'}
+  OK 牌桌 KB=140 · 发送键完整在可视区内  -> {'found': True, 'rect': [805, 186, 26, 26], 'inside': True, 'hitSelf': True, 'chain': 'DIV#tc-send < DIV# < DIV#tchat < SECTION#page-play'}
+  OK 牌桌 KB=140 · 输入框有真实物理命中点（全屏扫描）  -> 命中点=264 首点=[488, 188]
+  OK 牌桌 KB=140 · 发送键有真实物理命中点（全屏扫描）  -> 命中点=17 首点=[812, 188]
+  OK 牌桌 KB=140 · 键盘态真能敲进文字  -> KB17_c425b
+  OK 牌桌 KB=140 · 键盘态点发送真发出 room:chat 帧  -> [{'t': 'room:chat', 'msg': {'kind': 'text', 'text': 'KB17_c425b'}}]
+  OK 牌桌 KB=200 · 本轮开始前聊天面板真打开
+  OK 牌桌 KB=200 · table-kb 键盘态类已置位
+  OK 牌桌 KB=200 · 键盘态 innerHeight 真等于可视区高  -> 190
+  OK 牌桌 KB=200 · 输入框完整在可视区内  -> {'found': True, 'rect': [480, 124, 321, 29], 'inside': True, 'hitSelf': True, 'chain': 'INPUT#tc-in < DIV# < DIV#tchat < SECTION#page-play'}
+  OK 牌桌 KB=200 · 发送键完整在可视区内  -> {'found': True, 'rect': [805, 126, 26, 26], 'inside': True, 'hitSelf': True, 'chain': 'DIV#tc-send < DIV# < DIV#tchat < SECTION#page-play'}
+  OK 牌桌 KB=200 · 输入框有真实物理命中点（全屏扫描）  -> 命中点=264 首点=[488, 128]
+  OK 牌桌 KB=200 · 发送键有真实物理命中点（全屏扫描）  -> 命中点=17 首点=[812, 128]
+  OK 牌桌 KB=200 · 键盘态真能敲进文字  -> KB17_dfad1
+  OK 牌桌 KB=200 · 键盘态点发送真发出 room:chat 帧  -> [{'t': 'room:chat', 'msg': {'kind': 'text', 'text': 'KB17_dfad1'}}]
+  OK ★ 键盘收起后牌桌输入栏复原
+  OK ★ 横屏正常态发送键仍在可视区
+  OK ★ 横屏正常态发送键有真实物理命中点  -> {'found': True, 'n': 19, 'first': [812, 260]}
+
+=== ④ 模式B：假 visualViewport（页面自带抬升兜底） ===
+  OK ★ 模式B：聊天输入框仍在可视区（vv 抬升兜底）  -> {'found': True, 'rect': [56, 407, 186, 40], 'inside': True, 'hitSelf': True, 'chain': 'DIV#c-input < DIV# < DIV#thread < DIV#pages'}
+  OK ★ 模式B：聊天发送键仍在可视区  -> {'found': True, 'rect': [342, 409, 38, 38], 'inside': True, 'hitSelf': True, 'chain': 'DIV#c-send < DIV# < DIV#thread < DIV#pages'}
+  OK ★ 三端 0 个 JS 异常  -> []
+
+=== v121 第十七轮 键盘弹出输入栏可见性: 63 PASS / 0 FAIL ===

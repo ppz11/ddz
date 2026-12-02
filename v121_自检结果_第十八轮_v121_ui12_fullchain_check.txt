@@ -1,0 +1,51 @@
+=== 1. 冷启动 → 登录 ===
+  OK 冷启动拿到登录页
+  OK 登录页文案是「切换账号」
+  OK ★ 真登录后 WebSocket 真收到服务端帧  -> ['authed', 'bot:level', 'lobby', 'contacts', 'route:list', 'contacts']
+  OK ★ 真登录后进入主界面
+  OK ★ 真拿到本人 UID（非测试号占位）  -> 72440979
+  OK 登录态 App.me() 真可读  -> 72440979
+
+=== 2. 真建房（withBot 真机器人陪打） ===
+  OK ★ 真发 room:create 后真拿到房间  -> 839382
+  OK ★ room:create 帧真发出
+  OK ★ 真收到服务端推的第一帧 game（不是前端注入）  -> {'phase': 'bid', 'seat': 0, 'bidTurn': 1, 'turn': -1}
+  OK 本人在 0 号座（三人场）
+  OK ★ 首帧手牌 17 张（真发牌，不是构造）  -> 17
+
+=== 3. 一整局：叫分 →（可选加倍）→ 逐轮打牌 → 结算（全过程无注入） ===
+  OK ★ 真跑到结算（出现再来一局按钮）  -> 阶段=['bid', 'over', 'play'] 动作数=19
+  OK ★ 全过程覆盖叫分 / 打牌 / 结算（加倍按设计可选）  -> ['bid', 'over', 'play']
+  OK ★ 本局按设计无加倍阶段（有人「不叫」直接定庄进打牌，非 bug）  -> 阶段=['bid', 'over', 'play']
+  OK ★ 真动作累计 ≥ 5 次（不是只看静态页面）  -> ['bid:2', 'play', 'play', 'play', 'pass', 'play', 'pass', 'pass', 'play', 'pass', 'play', 'play', 'play', 'pass']
+  OK ★ 打牌阶段「提示 / 出牌 / 不出」按钮全程真可点  -> {'hint': 18, 'play': 18, 'pass': 18, 'checked': 18}
+  OK ★ 真发出 game:bid
+  OK ★ 真发出 game:play 或 game:pass
+  OK ★ 真收到 result 帧（服务端真结算）  -> ['pong', 'game', 'game', 'game', 'game', 'game', 'pong', 'game', 'game', 'game', 'game', 'result']
+  OK ★ 结算框「再来一局 / 返回大厅」真渲染
+  OK ★ 结算框真显示输赢 + 金币  -> 😢 你输了|-20 积分|金币|−40|余额|9960|你的身份：地主|农民方获胜|炸弹 0 个|总倍数 ×2|返回大厅|再来一局
+  OK ★ 结算帧真带 coinDelta / coins（服务端 settleCoins 生效）  -> {'coinDelta': -40, 'coins': 9960, 'winner': 1, 'landlord': 0}
+  OK ★ 结算后本人金币真变化  -> 10000 → 9960
+  OK ★ 真结算框「再来一局」不被操作栏盖住
+
+=== 4. 再来一局 → 真重开一整局 ===
+  OK ★ 点再来一局真发出 game:rematch
+  OK ★ 再来一局真拿到新一局 game 帧（不是沿用结算态）  -> {'phase': 'bid', 'gid': '839382', 'bidTurn': 0, 'turn': -1}
+  OK ★ 新局手牌重新发 17 张（页面真实状态）  -> {'phase': 'bid', 'hand': 17}
+  OK ★ 打牌中途再发 rematch 被拒（不毁掉整局）  -> {'phase': 'bid', 'hand': 17}
+    ... 继续真点第二局直到结算 ...
+  OK ★ 第二局也真跑到结算
+
+=== 5. 返回大厅 → 刷新重连 → 数据仍在 ===
+  OK ★ 返回大厅真回到非牌桌页  -> {'page': 'home', 'playHidden': False, 'homeOn': True}
+  OK ★ 刷新重连后还是同一账号（token 持久化生效）  -> 72440979 → 72440979
+  OK ★ 重连后主界面正常
+  OK ★ 重连后四 tab 都在且尺寸正常（可点性由逐页切换验证）
+  OK 重连后切到 home 页无异常
+  OK 重连后切到 chat 页无异常
+  OK 重连后切到 me 页无异常
+  OK 重连后切到 play 页无异常
+  OK ★ 全过程 0 个 JS pageerror / console error  -> []
+  OK ★ 全过程服务未断线崩溃（收到帧持续到最后）  -> game 帧数=135
+
+=== v121 第十二轮A 全过程真链路: 39 PASS / 0 FAIL ===

@@ -1,0 +1,166 @@
+/* ==================================================================
+   v118 · V4 定稿（基于最新版式：金/绿身份底 + 流金框 + 强制横屏）
+   --res = CSS 等效视口短边 / 420（不是物理分辨率，也不是 1440）
+   --d   = 1.00 × --res；--k 与 --res 同源；--ar = 长宽比修正
+   效果图一律用 CSS 等效视口出：物理 2800×1264 → CSS 933×421。
+   ================================================================== */
+html[data-layout="4"]{--d:var(--res,1)}
+
+/* ---- ① 牌面：出的牌（mini/tiny）与剩牌展示 ---- */
+html[data-layout] .pc.mini{--card-w:calc(48px * var(--d))!important;--card-h:calc(67px * var(--d))!important}
+html[data-layout] .pc.tiny{--card-w:calc(38px * var(--d))!important;--card-h:calc(53px * var(--d))!important}
+html[data-layout] .rest-view .rv-cards .pc{--card-w:calc(44px * var(--d))!important;--card-h:calc(62px * var(--d))!important}
+html[data-layout] .pc .rk{font-size:calc(21px * var(--d))!important}
+html[data-layout] .pc .su{font-size:calc(14px * var(--d))!important}
+html[data-layout] .pc .ctr{font-size:calc(28px * var(--d))!important}
+
+/* ---- ② 控件：叫分 / 出牌 / 加倍按钮 ---- */
+html[data-layout] #page-play .acts .btn,
+html[data-layout] #page-play .bidwrap .btn,
+html[data-layout] #page-play #action-zone .btn,
+html[data-layout] #page-play #action-zone .bidwrap .btn{
+  font-size:calc(20px * var(--d))!important;
+  min-width:calc(120px * var(--d))!important;max-width:calc(190px * var(--d))!important;
+  min-height:calc(46px * var(--d))!important;
+  padding:calc(11px * var(--d)) calc(16px * var(--d))!important;
+  border-radius:calc(13px * var(--d))!important}
+html[data-layout] #page-play .acts,html[data-layout] #page-play .bidwrap{gap:calc(10px * var(--d))!important}
+html[data-layout] .bidwrap>div:not(.btn){font-size:calc(13px * var(--d))!important}
+
+/* ---- ③ 控件：右侧四颗快捷按钮（保留档位差异，整体按密度缩放）---- */
+html[data-layout] .tablerail{--rb:calc(68px * var(--d))!important;--rg:calc(11px * var(--d))!important}
+html[data-layout] .tablerail.compact{--rb:calc(62px * var(--d))!important;--rg:calc(10px * var(--d))!important}
+html[data-layout] .tablerail.tiny{--rb:calc(56px * var(--d))!important;--rg:calc(9px * var(--d))!important}
+html[data-layout] .tablerail.mini{--rb:calc(48px * var(--d))!important;--rg:calc(8px * var(--d))!important}
+html[data-layout] .tablerail .railbtn{font-size:calc(32px * var(--d))!important}
+html[data-layout] .tablevoice{width:calc(68px * var(--d))!important;height:calc(68px * var(--d))!important}
+
+/* ---- ④ 标识：顶栏 / 底栏 / 座位 ---- */
+html[data-layout] #topbar .av{width:calc(40px * var(--d))!important;height:calc(40px * var(--d))!important}
+html[data-layout] #topbar .nm{font-size:calc(20px * var(--d))!important;max-width:calc(260px * var(--d))!important}
+html[data-layout] #topbar .id{font-size:calc(14px * var(--d))!important}
+html[data-layout] #topbar .coin{font-size:calc(16px * var(--d))!important}
+html[data-layout] #tabbar .tab,html[data-layout] body.land #tabbar .tab{font-size:calc(15px * var(--d))!important;gap:calc(6px * var(--d))!important}
+html[data-layout] #tabbar svg,html[data-layout] body.land #tabbar svg{width:calc(30px * var(--d))!important;height:calc(30px * var(--d))!important}
+html[data-layout] #app #page-play .tseat .av,
+html[data-layout] #app #page-play .myinfo .av,
+html[data-layout] #app #page-play .seatcol .ts .av{width:calc(32px * var(--d))!important;height:calc(32px * var(--d))!important}
+html[data-layout] .ruletip{font-size:calc(13px * var(--d))!important;padding:calc(4px * var(--d)) calc(14px * var(--d))!important}
+
+/* ---- ⑤ 其他界面：弹窗 / 结算 / 提示 ---- */
+html[data-layout] .modal .box{max-width:min(calc(560px * var(--d)), calc(100vw - 24px))!important;width:auto!important;
+  padding:calc(26px * var(--d)) calc(30px * var(--d))!important;border-radius:calc(24px * var(--d))!important}
+html[data-layout] .modal .box h3{font-size:calc(26px * var(--d))!important}
+html[data-layout] .modal .box p,html[data-layout] .modal .box div,html[data-layout] .modal .box span{
+  font-size:calc(17px * var(--d))!important;line-height:1.75!important}
+html[data-layout] .modal .box .btn,html[data-layout] .modal .row .btn{
+  font-size:calc(19px * var(--d))!important;padding:calc(13px * var(--d)) calc(20px * var(--d))!important;
+  min-width:calc(104px * var(--d))!important;border-radius:calc(14px * var(--d))!important}
+html[data-layout] .modal .row input{font-size:calc(19px * var(--d))!important;padding:calc(13px * var(--d))!important}
+html[data-layout] .result .box{max-width:min(calc(520px * var(--d)), calc(100vw - 24px))!important;padding:calc(24px * var(--d)) calc(28px * var(--d))!important}
+html[data-layout] #toast{font-size:calc(17px * var(--d))!important}
+
+/* ---- ⑥ 其他界面：聊天 / 列表 / 好友空间 ---- */
+html[data-layout] .bub{font-size:calc(17px * var(--d))!important;padding:calc(11px * var(--d)) calc(15px * var(--d))!important;
+  border-radius:calc(18px * var(--d))!important}
+html[data-layout] .bub img,html[data-layout] .bub video{max-width:calc(240px * var(--d))!important;max-height:calc(280px * var(--d))!important}
+html[data-layout] .bub .fname{font-size:calc(14px * var(--d))!important;max-width:calc(200px * var(--d))!important}
+html[data-layout] .msg .bcol{max-width:calc(74% * var(--d)/1)!important}
+html[data-layout] .citem,html[data-layout] .fr-item,html[data-layout] .sitem{
+  padding:calc(13px * var(--d)) calc(12px * var(--d))!important;gap:calc(11px * var(--d))!important;
+  border-radius:calc(15px * var(--d))!important;margin-bottom:calc(8px * var(--d))!important}
+html[data-layout] .citem .a,html[data-layout] .fr-item .a{width:calc(46px * var(--d))!important;height:calc(46px * var(--d))!important}
+html[data-layout] .citem .m .n,html[data-layout] .fr-item .m .n{font-size:calc(16px * var(--d))!important}
+html[data-layout] .citem .m .p,html[data-layout] .fr-item .m .p{font-size:calc(13px * var(--d))!important}
+html[data-layout] .badge{font-size:calc(12px * var(--d))!important;min-width:calc(22px * var(--d))!important;height:calc(22px * var(--d))!important}
+html[data-layout] .btn{font-size:calc(16px * var(--d))!important;border-radius:calc(13px * var(--d))!important}
+html[data-layout] .fr-list{max-height:52vh}
+
+
+/* ---- ⑦ 纵向占位也按密度缩放（跨分辨率一致的关键）----
+   顶栏 / 底栏 / 动作区 / 手牌区 padding 若留固定 px，矮屏（720p）会吃掉
+   过多高度，手牌被迫缩小，破坏「各分辨率视觉一致」。 */
+html[data-layout] #topbar{padding:calc(var(--safe-t,0px) + 10px*var(--d)) 14px calc(10px*var(--d))!important;
+  min-height:calc(var(--safe-t,0px) + 52px*var(--d))!important}
+html[data-layout] #tabbar .tab{padding:calc(8px*var(--d)) 0 calc(9px*var(--d))!important}
+html[data-layout] body.land #tabbar .tab{padding:calc(5px*var(--d)) 0 calc(6px*var(--d))!important}
+html[data-layout] body.land .page{padding-bottom:calc(54px*var(--d) + var(--safe-b,0px))!important}
+html[data-layout] #page-play .acts,html[data-layout] #page-play .bidwrap{
+  padding-top:calc(3px*var(--d))!important;padding-bottom:calc(4px*var(--d) + var(--safe-b,0px))!important}
+html[data-layout] #page-play .hand{min-height:calc(var(--card-h) + 12px*var(--d))!important;
+  padding-top:calc(12px*var(--d))!important}
+html[data-layout] .dibar{padding:calc(4px*var(--d)) calc(10px*var(--d)) calc(2px*var(--d))!important}
+html[data-layout] #page-play .tseat{padding:calc(2px*var(--d)) calc(6px*var(--d)) calc(1px*var(--d))!important}
+
+/* ---- ⑧ 出牌区 / 信息条 min-height 同样按密度缩放 ----
+   这些固定 min-height 在 720p 下仍占 70px（应为 35px），会把
+   手牌可用高度吃掉，导致 720p 手牌比 2K/4K 偏小。 */
+html[data-layout] #app #page-play .played{min-height:calc(88px*var(--d) + 6px*var(--d))!important}
+html[data-layout] #app #page-play .myplayed{min-height:calc(88px*var(--d) + 2px*var(--d))!important}
+html[data-layout] #page-play .topseats{padding-top:calc(var(--safe-t,0px) + 3px*var(--d))!important}
+html[data-layout] #page-play .mid{min-height:0!important}
+html[data-layout] #page-play .bottombar{min-height:0!important}
+html[data-layout] #page-play .myinfo{padding:0 calc(12px*var(--d)) calc(1px*var(--d))!important}
+html[data-layout] #page-play .table{padding:0 calc(8px*var(--d))!important}
+html[data-layout] #page-play .handwrap{padding:0 calc(4px*var(--d))!important}
+
+
+/* ---- ⑨ 出的牌：覆盖 app.css 里 #page-play .played/.pcards/.myplayed
+   用 id 特异性 + !important 写死的 44×62×--k，否则 10 版里「出的牌」
+   尺寸恒为 76×107，不随密度变化（自查抓到）。 */
+html[data-layout] #app #page-play .played .pc,
+html[data-layout] #app #page-play .pcards .pc,
+html[data-layout] #app #page-play .myplayed .pc,
+html[data-layout] #app #page-play .prow.stack .pc{
+  --card-w:calc(62px * var(--d) / var(--k,1))!important;
+  --card-h:calc(88px * var(--d) / var(--k,1))!important;
+  width:calc(62px * var(--d))!important;
+  height:calc(88px * var(--d))!important;
+  transform:none!important;flex:0 0 auto!important}
+html[data-layout] #app #page-play .prow.stack{gap:calc(4px * var(--d))!important}
+html[data-layout] #page-play .played .pc .rk,
+html[data-layout] #page-play .pcards .pc .rk,
+html[data-layout] #page-play .myplayed .pc .rk{font-size:calc(18px * var(--d))!important}
+html[data-layout] #page-play .played .pc .ctr,
+html[data-layout] #page-play .pcards .pc .ctr,
+html[data-layout] #page-play .myplayed .pc .ctr{font-size:calc(23px * var(--d))!important}
+
+
+/* ---- ⑩ v117 长宽比适配：20:9 超宽 / 4:3 折叠，间距微调，不动主缩放 ---- */
+html[data-ar="ultra"] #app #page-play .table{padding-inline:calc(2px * var(--d))!important}
+html[data-ar="ultra"] #app #page-play .prow.stack{gap:calc(3px * var(--d))!important}
+html[data-ar="ultra"] #app #page-play .handwrap{padding-inline:calc(2px * var(--d))!important}
+html[data-ar="square"] #app #page-play .prow.stack{gap:calc(6px * var(--d))!important}
+html[data-ar="square"] #app #page-play .played{min-height:calc(74px * var(--d))!important}
+
+/* ---- ⑪ 信息块宽度按同一口径微调，避免 5 字中文昵称被省略号截断 ---- */
+html[data-layout] #page-play .ts-i{--infow:calc(112px * var(--d))!important}
+
+/* ---- ⑫ v117 座位标识：整体随「版本密度」缩放 ----
+   --d/--k = 纯密度；跨分辨率部分由 --k 负责，这里只叠加版本档位。
+   上限 1.16（见 index.html：V7 起会压住按钮/手牌）。
+   用 zoom 而不是改字号：身份底色、👑🌾水印、昵称/叫分/剩张数、
+   流金框、方角托管标一起缩放，保持 v108~v111 定稿的比例绑定不被破坏。 */
+html[data-layout] #app #page-play .ts,
+html[data-layout] #app #page-play .myinfo .ts,
+html[data-layout] #app #page-play .tseat .ts{
+  zoom:var(--zoomv,1);
+}
+html[data-layout] #app #page-play .tseat .clock,
+html[data-layout] #app #page-play .seatcol .clock,
+html[data-layout] #app #page-play .myinfo .clock{
+  zoom:var(--zoomv,1);
+}
+/* 昵称单行：字号与左列宽度保持定稿比例，5 字不截断也不挤压剩张数列；
+   跨分辨率随 --k 等比，版本密度由上面的 zoom 整体缩放，不重复叠加。 */
+html[data-layout] #app #page-play .ts-main .nm,
+html[data-layout] #app #page-play .myinfo .ts-main .nm,
+html[data-layout] #app #page-play .tseat .ts-main .nm{
+  font-size:calc(13px * var(--k,1))!important;white-space:nowrap!important;
+  overflow:hidden!important;text-overflow:ellipsis!important;line-height:1.35!important}
+
+/* ---- ⑬ v118：窄屏弹窗按钮换行，避免「地图 / 复制经纬度」被裁到屏外 ---- */
+html[data-layout] .modal .row{flex-wrap:wrap!important;justify-content:center!important;
+  gap:calc(8px * var(--d))!important}
+html[data-layout] .modal .box .btn,html[data-layout] .modal .row .btn{
+  min-width:calc(84px * var(--d))!important;max-width:calc(100% - 8px)!important}

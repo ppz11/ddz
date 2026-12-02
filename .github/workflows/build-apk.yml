@@ -230,6 +230,7 @@ jobs:
         run: |
           MJ=android/app/src/main/java/com/yuanbao/ddz/MainActivity.java
           MF=android/app/src/main/AndroidManifest.xml
+          IH=www/index.html
           MISS=0
           grep -q "setOrientation" "$MJ" || { echo "✘ 缺 setOrientation"; MISS=1; }
           grep -q "startRecord" "$MJ"  || { echo "✘ 缺 startRecord"; MISS=1; }
@@ -241,6 +242,16 @@ jobs:
           grep -q 'setBadge' "$MJ" || { echo "✘ 缺桌面角标"; MISS=1; }
           grep -q 'cacheFetch' "$MJ" || { echo "✘ 缺 v68 原生私有缓存"; MISS=1; }
           grep -q 'public String saveCached' "$MJ" || { echo "✘ 缺 v73 saveCached 保存桥"; MISS=1; }
+          grep -q 'onRequestPermissionsResult' "$MJ" || { echo "✘ 缺 v120 权限结果门禁"; MISS=1; }
+          grep -q 'showLocationGate' "$MJ" || { echo "✘ 缺 v120 全屏位置引导页"; MISS=1; }
+          grep -q 'MediaStore.Downloads' "$MJ" || { echo "✘ 缺 v120 MediaStore 保存"; MISS=1; }
+          grep -q 'ensureExt' "$MJ" || { echo "✘ 缺 v120 后缀纠正"; MISS=1; }
+          grep -q 'public String permState' "$MJ" || { echo "✘ 缺 v121 权限状态桥"; MISS=1; }
+          grep -q 'public void openSettings' "$MJ" || { echo "✘ 缺 v121 跳系统设置桥"; MISS=1; }
+          grep -q 'row-permcheck' "$IH" || { echo "✘ 缺 v121 我的页权限自检入口"; MISS=1; }
+          grep -q 'addContentView(root' "$MJ" || { echo "✘ 缺 v120 遮住大厅的全屏层"; MISS=1; }
+          PCNT=$(grep -c 'requestPermissions(' "$MJ" || true)
+          [ "$PCNT" = "1" ] || { echo "✘ 系统权限申请不是一次（=$PCNT）"; MISS=1; }
           [ -f android/app/src/main/java/com/yuanbao/ddz/DDZPushService.java ] || { echo "✘ 缺 DDZPushService.java"; MISS=1; }
           [ -f android/app/src/main/java/com/yuanbao/ddz/DDZSocket.java ] || { echo "✘ 缺 DDZSocket.java"; MISS=1; }
           [ -f android/app/src/main/java/com/yuanbao/ddz/BadgeUtil.java ] || { echo "✘ 缺 BadgeUtil.java"; MISS=1; }

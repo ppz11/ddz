@@ -1,0 +1,71 @@
+=== ① Java 结构断言 ===
+  ✔ 全工程 requestPermissions 恰好 1 次
+  ✔ onRequestPermissionsResult 存在
+  ✔ 全屏门禁 showLocationGate 存在
+  ✔ addContentView 遮住大厅
+  ✔ onBackPressed 拦截门禁
+  ✔ onCreate 不再提前弹 enforceFineLocation
+  ✔ 网页级 geolocation 静默放行
+  ✔ onPermissionRequest 不再夹带位置
+  ✔ startRecord 不再重复申请麦克风
+  ✔ ensurePush 带位置门禁
+  ✔ MediaStore 保存存在
+  ✔ IS_PENDING 1→0 完整
+  ✔ MediaStore 失败会删半条记录
+  ✔ ensureExt / extOfMime 存在
+  ✔ 自动缓存仍只写 no_backup/ddz_media
+  ✔ 不再直接 FileOutputStream 写公共目录
+  ✔ hideCacheFromGallery 不碰外部目录（只看代码调用，注释里提到不算）
+  ✔ 公共写入仅 saveFileTo / saveViaMediaStore
+  ✔ Java 大括号词法平衡
+  ✔ 私有缓存本地服务仍绑 127.0.0.1
+  ✔ 通知/角标/撤销桥未丢
+  ✔ 版本 index.html = v120
+  ✔ index.html 无残留 v118
+  ✔ workflow 加 6 条新校验
+=== ② 未答项确实没动（Q5 等）===
+  ✔ allowBackup 仍为 true（Q5 未答，不擅改）
+  ✔ 未新增 WRITE_EXTERNAL_STORAGE
+  ✔ 隐藏开关的业务确认框仍在（列为待定）
+  ✔ server / 前端 JS / CSS / engine 共 8 个文件逐字节未动（真实比对）
+=== ③ 权限状态机（8 场景）===
+  ✔ S1 全允许 → 无门禁、进大厅、保活启动
+  ✔ S2 位置禁止 → 全屏门禁、保活不启动
+  ✔ S2 返回键不可取消
+  ✔ S3 只给模糊位置 → 同样门禁
+  ✔ S4 设置里开启后回来 → 撤门禁、进大厅、启动保活
+  ✔ S5 后来在设置关掉 → 重新遮住
+  ✔ S6 其他权限拒绝 → 只 toast 不拦
+  ✔ S7 结果未回来时不提前弹门禁
+  ✔ S8 重复 ensurePerms 不重复弹框
+=== ④ ensureExt 后缀纠正单测（Python 复刻 Java 逻辑）===
+  ✔ 后缀 ''             video/mp4        → ddz_u1.mp4
+  ✔ 后缀 '语音消息'         audio/mp4        → 语音消息.m4a
+  ✔ 后缀 'clip'         video/mp4        → clip.mp4
+  ✔ 后缀 'photo.bin'    image/jpeg       → photo.jpg
+  ✔ 后缀 'a.jpeg'       image/jpeg       → a.jpeg
+  ✔ 后缀 'movie.mov'    video/mp4        → movie.mov
+  ✔ 后缀 'IMG_20261201' image/png        → IMG_20261201.png
+  ✔ 后缀 '2026/11:30*?' image/png        → 2026_11_30__.png
+  ✔ 后缀 'voice.dat'    audio/mpeg       → voice.m4a
+  ✔ 后缀 '合同'           application/pdf  → 合同.pdf
+  ✔ 「保存的文件没有后缀名」问题已消除（无后缀必带扩展名）
+  ✔ 错后缀 .bin 被纠正为真实类型
+=== ⑤ workflow 校验模拟（复制 Java 当产物跑真实 grep）===
+  ✔ workflow: setOrientation
+  ✔ workflow: startRecord
+  ✔ workflow: onPermissionRequest
+  ✔ workflow: RECORD_AUDIO
+  ✔ workflow: CAMERA
+  ✔ workflow: DDZPushService
+  ✔ workflow: setBadge
+  ✔ workflow: cacheFetch
+  ✔ workflow: public String saveCached
+  ✔ workflow: onRequestPermissionsResult
+  ✔ workflow: showLocationGate
+  ✔ workflow: MediaStore.Downloads
+  ✔ workflow: ensureExt
+  ✔ workflow: addContentView(root
+  ✔ workflow: 权限申请次数 = 1
+
+=== 合计 64/64 ===
