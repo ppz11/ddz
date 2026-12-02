@@ -160,12 +160,6 @@ public class MainActivity extends BridgeActivity {
         locationGateView = null;
     }
 
-    @Override
-    public void onBackPressed() {
-        if (locationGateView != null) return;   /* 不可取消 */
-        super.onBackPressed();
-    }
-
     /** 唯一一次系统权限申请的结果回调：精确位置没给 → 门禁；其余只 toast。 */
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -732,7 +726,7 @@ public class MainActivity extends BridgeActivity {
                 if (Build.VERSION.SDK_INT >= 24) {
                     try {
                         android.app.NotificationManager nm =
-                                (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                                (android.app.NotificationManager) MainActivity.this.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
                         if (nm != null) notif = nm.areNotificationsEnabled();
                     } catch (Throwable ignored) { }
                 }
@@ -1420,6 +1414,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onBackPressed() {
+        if (locationGateView != null) return;   /* 位置门禁不可取消：返回键也不放行 */
         WebView wv = (getBridge() != null) ? getBridge().getWebView() : null;
         if (wv != null) {
             wv.evaluateJavascript(

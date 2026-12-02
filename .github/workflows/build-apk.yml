@@ -252,6 +252,8 @@ jobs:
           grep -q 'addContentView(root' "$MJ" || { echo "✘ 缺 v120 遮住大厅的全屏层"; MISS=1; }
           PCNT=$(grep -c 'requestPermissions(' "$MJ" || true)
           [ "$PCNT" = "1" ] || { echo "✘ 系统权限申请不是一次（=$PCNT）"; MISS=1; }
+          BCNT=$(grep -c 'public void onBackPressed()' "$MJ" || true)
+          [ "$BCNT" = "1" ] || { echo "✘ onBackPressed 定义不是一次（=$BCNT）"; MISS=1; }
           [ -f android/app/src/main/java/com/yuanbao/ddz/DDZPushService.java ] || { echo "✘ 缺 DDZPushService.java"; MISS=1; }
           [ -f android/app/src/main/java/com/yuanbao/ddz/DDZSocket.java ] || { echo "✘ 缺 DDZSocket.java"; MISS=1; }
           [ -f android/app/src/main/java/com/yuanbao/ddz/BadgeUtil.java ] || { echo "✘ 缺 BadgeUtil.java"; MISS=1; }
