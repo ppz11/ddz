@@ -136,7 +136,7 @@ window.Game = (function () {
        实测四档屏幕露出 34.9~36.5% 牌宽，普通牌左上角点数(.rk, left≈3px,
        宽 10~14px)与花色(.su)都完整落在露出区内 —— 紧凑但每张仍认得出。
        牌多到放不下时靠 .prow.stack 横向滚动，绝不换行、绝不再继续加紧。 */
-    var ovr = 0.70;
+    var ovr = 0.60;
     return '<div class="prow stack" data-n="' + n + '" style="--ovr:-' + ovr + '">' +
       cards.map(function (c) { return cardHTML(c, sz); }).join('') + '</div>';
   }
@@ -1292,10 +1292,10 @@ window.Game = (function () {
         ovr = Math.abs(ovr);
         var need = cw + (n - 1) * cw * (1 - ovr);
         if (need <= avail) continue;                    // 放得下，保持原样
-        // v121d：叠放恒为 0.70（压 70%、露 30%），任何牌数都不再加紧。
+        // v121e：叠放恒为 0.60（压 60%、露 40%），任何牌数都不再加紧。
         // 露出区仍容得下左上角点数+花色；放不下靠 .prow.stack 横向滚动。
         var target = 1 - (avail - cw) / ((n - 1) * cw);
-        if (target > 0.70) target = 0.70;
+        if (target > 0.60) target = 0.60;
         if (target < ovr) target = ovr;                 // 只加紧，不放松
         row.style.setProperty('--ovr', '-' + target.toFixed(3));
         row.style.setProperty('--ov', '-' + Math.round(cw * target) + 'px');

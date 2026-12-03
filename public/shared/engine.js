@@ -216,7 +216,7 @@
       if (cnt[v] >= 2 && v < 16) res.push(pick(v, 2));
       if (cnt[v] >= 3) res.push(pick(v, 3));
       if (cnt[v] === 4) res.push(pick(v, 4));
-      if (cnt[v] >= 3 && v <= 14) {
+      if (cnt[v] >= 3 && v <= 15) {   /* v121e：2(15) 也可作三带一/三带二主体，与 parse() 对齐 */
         var t = pick(v, 3), w1 = rest([v], 1), w2 = null;
         var pv = vals.filter(function (x) { return x !== v && cnt[x] >= 2 && x < 16; })[0];
         if (pv) w2 = pick(pv, 2);

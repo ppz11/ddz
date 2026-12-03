@@ -3019,7 +3019,7 @@ body.face-on .pc.imgface{
  *   保留 v104 清场 / v108 八条 / v109 三条 / v110 六条
  * ================================================================== */
 :root{
-  --v-blk-w:104px; --v-blk-h:58px; --v-left-w:68px;
+  --v-blk-w:134px; --v-blk-h:58px; --v-left-w:84px;
   /* 比例系数（全部乘 --v-blk-h 与 --k，天然随分辨率动态变化） */
   --r-txt:.2414;    /* 昵称 / 叫分加倍 = 14px @58 */
   --r-cv:.345;      /* 剩张数大数字 = 20px @58（⑧ 三家统一微调） */
@@ -3040,8 +3040,8 @@ body.face-on .pc.imgface{
   --v-cv-farm-old:#b8912c;          /* 保留 v109 第 3 版旧值备查 */
   /* ③ 剩余秒数：字号同样与块高比例绑定，换分辨率动态变化 */
   --r-clk:.414;        /* v110①：锁定版本 3 → 58 × .414 = 24px */
-  --v-clk-d:38px;      /* 圆直径 38px（版本 3） */
-  --v-clk-gap:10px;    /* v111⑤：圆框离标识再远一点点（6→10），托管标共用 */
+  --v-clk-d:48px;      /* 圆直径 38px（版本 3） */
+  --v-clk-gap:44px;    /* v111⑤：圆框离标识再远一点点（6→10），托管标共用 */
   --v-clk-color:var(--v-bid-color);  /* v110② 秒数改叫分金色 */
   --v-clk-bg:var(--v-bid-bg);   /* v111⑤：改用叫分金框标的金色渐变底 */
   --v-clk-bd:1px;      /* v111⑤：与叫分金框标同款 1px 金边 */
@@ -3569,8 +3569,7 @@ body.force-land #rotate-hint{display:block}
       把 svg 绝对定位到文字左侧，span 成为唯一 in-flow 子项，
       justify-content:center 即让文字严格落在格子中线上。
    ② 浅虚线分界：bar 顶部一条 + 四个区域之间竖线（都很淡，不抢牌桌）。 */
-#app #tabbar{border-top:1px dashed rgba(243,201,107,.26)!important}
-#app #tabbar .tab + .tab{border-left:1px dashed rgba(243,201,107,.13)}
+/* v121e 起由文件末尾统一改为金色渐变虚线（点距 4/6），此处停用原生 dashed */
 body.land #app #tabbar .tab{position:relative;justify-content:center}
 body.land #app #tabbar .tab svg{
   position:absolute;left:calc(50% - 30px * var(--d,1) - 16px);top:50%;
@@ -3775,8 +3774,8 @@ body.tc-typing #page-play .tchat .tc-bar input{
    ============================================================ */
 #app #page-play #stick-panel{
   --sp-gap:calc(5px * var(--k,1));
-  --sp-w:calc(56px * var(--k,1));
-  --sp-h:calc(56px * var(--k,1));   /* 56:56 正方形，最贴合表情原图、不扁不窄；
+  --sp-w:calc(67px * var(--k,1));
+  --sp-h:calc(67px * var(--k,1));   /* 56:56 正方形，最贴合表情原图、不扁不窄；
                                          比 v121c 矮 4px×2 行，腾出 8px 余量 */
   z-index:95!important;
   /* #page-play 自身相对视口有 56~146px 偏移（横屏留白），负 top 把面板钉回屏幕顶部。
@@ -3827,15 +3826,15 @@ body.tc-typing #page-play .tchat .tc-bar input{
 #app #page-play .cnt .cv{margin-right:calc(6px * var(--k,1))!important}
 #app #page-play .seatcol.left .ts .clock,
 #app #page-play .myinfo .clock{
-  left:calc(100% + 12px * var(--k,1))!important}
+  left:calc(100% + 44px * var(--k,1))!important}
 #app #page-play .seatcol.right .ts .clock{
-  right:calc(100% + 12px * var(--k,1))!important}
+  right:calc(100% + 44px * var(--k,1))!important}
 
 /* v121c：叠放间距必须随屏幕尺度一起放大。
    旧规则用固定 --v-cw(62px) 乘 --ovr，但牌宽本身是 62px * --k，
    于是 4K 上牌宽 170px 却只压 18.6px（≈11%），跟「压 30%」口径不符。 */
 #app #page-play .prow.stack .pc{
-  margin-left:calc(var(--v-cw,62px) * var(--k,1) * var(--ovr,-0.70))!important}
+  margin-left:calc(var(--v-cw,62px) * var(--k,1) * var(--ovr,-0.60))!important}
 
 /* v121d：紧凑叠牌（压 70% / 露 30%）下，仍保证每张牌「点数 + 花色」可认。
    - tiny 卡（一次出 15 张以上）原本 .su 直接 display:none，露 30% 时就没花色了，
@@ -3853,3 +3852,80 @@ body.tc-typing #page-play .tchat .tc-bar input{
 #app #page-play .prow.stack .pc.mini .su,
 #app #page-play .prow.stack .pc:not(.tiny):not(.mini) .su{
   display:block!important}
+
+
+/* ============================================================
+   v121e · 2026-12-03 用户逐条确认后落地
+   ① 座位信息框（昵称/身份/叫分加倍/剩N张）：宽 +30px 已由 --v-blk-w 完成，
+      这里补上下各 +10px，并给框外元素统一外推 44px。
+   ② 读秒圆框 48px（--v-clk-d），数字字号不变 → 两位数完整落在圈内。
+   ③ 出牌叠放露 40%，点数花色仍完整可读。
+   ④ 表情面板 +20%，允许压在功能区上层，但 z-index 必须高于 .acts，
+      点表情落在面板本身，绝不穿透到下面按钮。
+   ⑤ 底栏虚线：金色 / 实线 4px 间隔 6px / 顶部横线 + 三条竖线同参数。
+      原生 border:1px dashed 的点距浏览器定死，改用 repeating-linear-gradient。
+   ⑥ 两人玩法左下座位框：只去掉多余的【空金色框】；身份水印按用户要求全部保留，
+      它压住「剩 16 张」的「张」字，且与身份色框重复。
+   ============================================================ */
+/* ①-a 框高：上下各 +10px（字号仍绑定 --v-blk-h，不跟着放大） */
+#app #page-play .seatcol .ts,
+#app #page-play .myinfo{
+  height:calc(var(--v-blk-h) * var(--k,1) + 20px * var(--k,1))!important;
+  min-height:0!important;
+}
+/* ①-b 框外：出的牌 / 「过」/「叫分加倍」/ 秒数圈 / 托管标 统一离框 44px */
+#app #page-play .seatcol.left .pmine{margin-left:calc(44px * var(--k,1))!important}
+#app #page-play .seatcol.right .pmine{margin-right:calc(44px * var(--k,1))!important}
+#app #page-play .seatcol.left .ts .clock,
+#app #page-play .myinfo .clock{left:calc(100% + 44px * var(--k,1))!important}
+#app #page-play .seatcol.right .ts .clock{right:calc(100% + 44px * var(--k,1))!important}
+#app #page-play .seatcol.left .ts .auto-tag,
+#app #page-play .myinfo .auto-tag{left:calc(100% + 44px * var(--k,1))!important}
+#app #page-play .seatcol.right .ts .auto-tag{right:calc(100% + 44px * var(--k,1))!important}
+/* ①-c 「剩 N 张」整组在「框内竖线 ↔ 框边界」之间水平居中（v121f 用户指定）：
+   .ts-lines 固定 68px 放昵称/叫分；.cnt 吃掉其余全部宽度，
+   内部 column + align-items:center 让「剩/N/张」落在剩余区正中。
+   框 134px − 左右 3px 边框 = 128px 内容宽；128−68 = 60px 剩余区，
+   竖线在 68px → 剩余区中心 98px，正好是 (68+128)/2。
+   右侧座位 .ts-i 是 row-reverse、竖线在 right:68px，同一规则自动镜像：
+   剩余区 [0,60] 中心 30px = (0+60)/2。
+   同时去掉上一轮给 .cv 加的 6px margin-right（它会让数字偏离竖排中轴）。 */
+#app #page-play .cnt.cnt.cnt{
+  flex:1 1 auto!important;width:auto!important;min-width:0!important;max-width:none!important;
+  margin:0!important;padding:0!important;
+  align-items:center!important;text-align:center!important;
+}
+#app #page-play .cnt .cv{margin-right:0!important}
+/* ④ 面板层级压过操作栏（.acts z75 / #action-zone z74） */
+#app #page-play #stick-panel{z-index:150!important}
+/* ⑥ v121g：用户明确要求「皇冠/地主水印不要去，农民那的水印也不要去」——
+   上一版把 .role-bg 隐藏是理解偏了，这里整段删掉隐藏规则，
+   三家座位的皇冠 / 麦穗 + 「地主 / 农民」水印全部恢复原来的 flex 显示。
+   真正要去掉的只是下面 ⑥-b 那个「多出来的空金色框」。 */
+/* ⑥-b 两人场底部那个「多出来的金色标识」的根因：
+   game.js n===2 会给 #my-info / #my-played 加 .hidden2 并清空内容，
+   但上方 3077 行 `#app #page-play .myinfo{display:block!important}` 特异性
+   更高，把 `.hidden2{display:none!important}` 压掉了 → 左下仍留一个空的
+   金色渐变框（is-lord 底色）。这里用同构高特异性把它真正隐藏。
+   三人场没有 .hidden2，不受影响。 */
+#app #page-play .myinfo.hidden2,
+#app #page-play .myplayed.hidden2{display:none!important}
+/* ⑤ 顶部横虚线（四个按钮与上方界面之间） */
+#app #tabbar{
+  border-top:0!important;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(243,201,107,.55) 0 4px, transparent 4px 10px),
+    linear-gradient(180deg,rgba(6,31,24,.6),#061f18)!important;
+  background-size:100% 1px, 100% 100%!important;
+  background-position:top left, 0 0!important;
+  background-repeat:no-repeat!important;
+}
+/* ⑤ 四个按钮之间的三条竖虚线（不动 position，避免影响角标定位） */
+#app #tabbar .tab + .tab{
+  border-left:0!important;
+  background-image:repeating-linear-gradient(180deg, rgba(243,201,107,.45) 0 4px, transparent 4px 10px)!important;
+  background-repeat:no-repeat!important;
+  background-position:left center!important;
+  background-size:1px 76%!important;
+}
+/* ================= end v121e ================= */
