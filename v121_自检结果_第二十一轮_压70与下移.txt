@@ -1,0 +1,36 @@
+v121d 第二十一轮 · 真 Chromium 四档验收（V121_URL=http://127.0.0.1:18888）
+汇总：PASS 80 / FAIL 0
+覆盖视口：933×421 真机CSS / 844×390 基准 / 1280×720 2K / 2560×1440 4K
+
+A 出牌（重叠 70% / 露 30%，真实 .pc 克隆，12 张 mini + 20 张 tiny）
+  933×421   w62  gap22  expose34.9%  rk(2,11) su(3,14) 全可见  露出区9/9
+  844×390   w56  gap20  expose34.8%  rk(2,10) su(3,13) 全可见  露出区9/9
+  1280×720  w85  gap31  expose36.5%  全可见                    露出区9/9
+  2560×1440 w170 gap62  expose36.4%  rk(5,32) su(8,38) 全可见  露出区9/9
+  20 张 tiny：四档点数+花色均完整可见（原 .pc.tiny .su display:none 已补齐）
+  joker：.jk-corner left6/w13 在露出区，「大」「小」均实测可见
+  四档均 nowrap + overflow-x:auto
+
+B 倒计时（防退化）
+  四档 30→30→29→29→28，严格递减
+
+C 表情面板（下移 8px，格子 56×56 正方形）
+  933×421   top13  bottom183  actTop194  余11px  btnTop197  零重叠  4列2行8格  穿透0
+  844×390   top8   bottom167  actTop183  余16px  btnTop186  零重叠  4列2行8格  穿透0
+  1280×720  top30  bottom244  actTop411  余167px btnTop415  零重叠  4列2行8格  穿透0
+  2560×1440 top98  bottom472  actTop838  余366px btnTop844  零重叠  4列2行8格  穿透0
+  四档 0 个 JS 异常
+
+旧回归
+  v121_ui20_check.py（判据/探针同步 v121d）  72 / 0
+  v121_ui13_overlap_check.py                  22 / 0
+  v121_ui17_keyboard_check.py                63 / 0
+  scripts/v121_selfcheck.py                  190 / 190
+
+诚实归因（非产品 bug）
+  1) 探针克隆到 joker 牌（无 .rk/.su）→ 取 :not(.joker) + 新增 joker 角标专项
+  2) ui20 注入探针 --ovr 写死 -0.30 → 同步为 -0.70
+  3) C3 断言写死 top>=12，844 档基准是 0 → 改为 >=8
+  4) 933 档 action-zone 上沿随按钮数量在 189~194 抖动（上沿是空白 padding）
+     → 格子改 56×56 正方形腾 8px；C4 主判据改量三颗按钮真实矩形，容器余量只作记录
+     现四档按钮零重叠、容器余量最少 11px

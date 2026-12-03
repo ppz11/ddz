@@ -132,9 +132,11 @@ window.Game = (function () {
        原来写死 15/20px：大屏牌宽 49px 时只压掉 15px，看着像「单张散开」；
        小屏牌宽 27px 时又压掉大半张。不同屏幕观感完全不一致。
        改成按比例：牌越多叠得越紧，任何分辨率下都是同一副「叠牌」的样子。 */
-    /* 第十九轮：整体放松一档，牌多时每张至少露出 40% 宽，
-       不再出现「一摞牌只看见最右一张」 */
-    var ovr = n <= 2 ? 0.28 : n <= 5 ? 0.34 : n <= 9 ? 0.44 : n <= 14 ? 0.54 : 0.60;
+    /* v121d（用户 2026-12-02 改定）：改成「压 70% / 露 30%」的紧凑叠牌。
+       实测四档屏幕露出 34.9~36.5% 牌宽，普通牌左上角点数(.rk, left≈3px,
+       宽 10~14px)与花色(.su)都完整落在露出区内 —— 紧凑但每张仍认得出。
+       牌多到放不下时靠 .prow.stack 横向滚动，绝不换行、绝不再继续加紧。 */
+    var ovr = 0.70;
     return '<div class="prow stack" data-n="' + n + '" style="--ovr:-' + ovr + '">' +
       cards.map(function (c) { return cardHTML(c, sz); }).join('') + '</div>';
   }
@@ -1290,9 +1292,8 @@ window.Game = (function () {
         ovr = Math.abs(ovr);
         var need = cw + (n - 1) * cw * (1 - ovr);
         if (need <= avail) continue;                    // 放得下，保持原样
-        // 第十九轮：上限 0.70（每张至少露 30% 宽，能看清点数+花色），
-        // 原来的高上限会把一摞牌压成一条边；超出部分靠 .prow.stack 横向滚动，
-        // 绝不再以「看不清每张牌」为代价换取不换行。
+        // v121d：叠放恒为 0.70（压 70%、露 30%），任何牌数都不再加紧。
+        // 露出区仍容得下左上角点数+花色；放不下靠 .prow.stack 横向滚动。
         var target = 1 - (avail - cw) / ((n - 1) * cw);
         if (target > 0.70) target = 0.70;
         if (target < ovr) target = ovr;                 // 只加紧，不放松
@@ -1749,35 +1750,54 @@ window.Game = (function () {
     }, 1000);
   }
 
+  /* v121c 真 bug 修复：原来每次状态刷新都调用 startTimer()，
+     开头无条件 left = 30，且 setInterval 里只 left-- 从不重画 DOM，
+     所以圆圈永远显示 30。现在：
+       ① 用 timerSig 记住「本局 + 当前回合」，只有轮次/换局变化才重置 30；
+       ② 每秒直接把新秒数写进 .clock b，不整页重绘；
+       ③ 整页 render 时 clockHTML 读的也是同一个 left，重绘后数字不跳回 30。 */
+  var timerSig = '';
+  function paintClock(v) {
+    try {
+      var els = document.querySelectorAll('#page-play .clock b');
+      for (var i = 0; i < els.length; i++) els[i].textContent = String(v);
+    } catch (e) { }
+  }
   function startTimer() {
+    if (!S || S.phase !== 'play') {
+      clearInterval(timer); timer = null; timerSig = ''; return;
+    }
+    var sig = (gid || '') + ':' + S.turn + ':' + S.phase;
+    if (sig === timerSig && timer) { paintClock(left); return; }
+    timerSig = sig;
     clearInterval(timer);
-    if (!S || S.phase !== 'play') return;
     /* 出牌默认 30 秒 */
     left = 30;
-    if (S.turn === mySeat) {
-      timer = setInterval(function () {
-        left--;
-        if (left > 0) return;
-        clearInterval(timer);
-        var need = (S.last && S.last.by !== mySeat) ? S.last.info : null;
-        /* 第一次超时：默认「不出」（先手则出最小的一手）。
-           之后本局进入机器人托管，直到玩家自己再动手出牌。 */
-        if (!autoPlay) {
-          autoPlay = true;
-          if (need) { toast('超时，默认不出'); Net.send({ t: 'game:play', ids: [] }); }
-          else {
-            var h0 = DDZ.hint(S.hand, null, { urgent: urgentNow() });
-            Net.send({ t: 'game:play', ids: h0 ? h0.ids : [] }); sel = {};
-          }
-          return;
+    paintClock(30);
+    timer = setInterval(function () {
+      left--;
+      if (left > 0) { paintClock(left); return; }
+      clearInterval(timer); timer = null;
+      /* 只有轮到「我」时超时才自动出牌；别人回合超时交给服务端判。 */
+      if (!S || S.phase !== 'play' || S.turn !== mySeat) return;
+      var need = (S.last && S.last.by !== mySeat) ? S.last.info : null;
+      /* 第一次超时：默认「不出」（先手则出最小的一手）。
+         之后本局进入机器人托管，直到玩家自己再动手出牌。 */
+      if (!autoPlay) {
+        autoPlay = true;
+        if (need) { toast('超时，默认不出'); Net.send({ t: 'game:play', ids: [] }); }
+        else {
+          var h0 = DDZ.hint(S.hand, null, { urgent: urgentNow() });
+          Net.send({ t: 'game:play', ids: h0 ? h0.ids : [] }); sel = {};
         }
-        /* 托管中：由机器人按牌型自动出牌 */
-        var h = (need ? DDZ.hint(S.hand, need, { urgent: urgentNow() })
-                      : DDZ.hint(S.hand, null, { urgent: urgentNow() }));
-        if (need && !h) { Net.send({ t: 'game:play', ids: [] }); }
-        else { Net.send({ t: 'game:play', ids: h ? h.ids : [] }); sel = {}; }
-      }, 1000);
-    }
+        return;
+      }
+      /* 托管中：由机器人按牌型自动出牌 */
+      var h = (need ? DDZ.hint(S.hand, need, { urgent: urgentNow() })
+                    : DDZ.hint(S.hand, null, { urgent: urgentNow() }));
+      if (need && !h) { Net.send({ t: 'game:play', ids: [] }); }
+      else { Net.send({ t: 'game:play', ids: h ? h.ids : [] }); sel = {}; }
+    }, 1000);
   }
 
   /* ---------------- 房间内聊天（文字 / 表情 / 快捷语 / 短语音） ---------------- */

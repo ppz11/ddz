@@ -3765,3 +3765,91 @@ body.tc-typing #page-play .tchat .tc-bar input{
   line-height:1!important;
 }
 /* ================= end v121 第十九轮 ================= */
+
+
+/* ============================================================
+   v121c · 打牌快捷表情面板：两行四列（用户 2026-12-02 指定）
+   - 格子宽高比贴合表情图（近方形，不做长条/扁条），图片 object-fit:contain 不拉伸
+   - 面板高度 = 标签行 + 恰好 2 行格子，整体钉在牌桌右上部
+   - 底边严格早于「不出 / 提示 / 出牌」操作栏，面板 z-index 高于操作栏 → 零穿透
+   ============================================================ */
+#app #page-play #stick-panel{
+  --sp-gap:calc(5px * var(--k,1));
+  --sp-w:calc(56px * var(--k,1));
+  --sp-h:calc(56px * var(--k,1));   /* 56:56 正方形，最贴合表情原图、不扁不窄；
+                                         比 v121c 矮 4px×2 行，腾出 8px 余量 */
+  z-index:95!important;
+  /* #page-play 自身相对视口有 56~146px 偏移（横屏留白），负 top 把面板钉回屏幕顶部。
+     v121d：用户看落地效果图后反馈「框子顶部太靠上」→ 整体下移 8 CSS px。
+     933×421 面板底 191 < 操作栏顶 194（余 3px），844×390 底 174 < 183（余 9px），
+     1280×720 / 2560×1440 余量更大，四档仍零重叠、rect.top 恒 ≥ 0。 */
+  top:calc(var(--safe-t,0px) - 48px)!important;bottom:auto!important;
+  right:calc(2% + var(--safe-t,0px))!important;left:auto!important;
+  width:calc(4 * var(--sp-w) + 3 * var(--sp-gap) + 14px)!important;
+  max-width:none!important;max-height:none!important;height:auto!important;
+  overflow:hidden!important;pointer-events:auto!important;
+  display:flex!important;flex-direction:column!important;
+}
+#app #page-play #stick-panel .sp-tabs{
+  flex:0 0 auto!important;max-height:none!important;height:auto!important;
+  min-height:0!important;overflow:visible!important;flex-wrap:nowrap!important;
+  overflow-x:auto!important;overflow-y:hidden!important}
+#app #page-play #stick-panel .sp-grid{
+  display:grid!important;
+  grid-template-columns:repeat(4,var(--sp-w))!important;
+  grid-auto-rows:var(--sp-h)!important;
+  gap:var(--sp-gap)!important;
+  flex:0 0 auto!important;
+  height:calc(2 * var(--sp-h) + var(--sp-gap))!important;
+  min-height:0!important;max-height:none!important;
+  overflow-y:auto!important;overflow-x:hidden!important;
+  align-content:start!important;-webkit-overflow-scrolling:touch!important}
+#app #page-play #stick-panel .sp-grid.big{--stk-cell:var(--sp-h)!important}
+#app #page-play #stick-panel .sp-i,
+#app #page-play #stick-panel .sp-e{
+  width:var(--sp-w)!important;min-width:var(--sp-w)!important;max-width:var(--sp-w)!important;
+  height:var(--sp-h)!important;min-height:var(--sp-h)!important;max-height:var(--sp-h)!important;
+  aspect-ratio:auto!important;padding:2px!important;
+  display:flex!important;flex-direction:column!important;
+  align-items:center!important;justify-content:center!important;
+  position:relative!important;z-index:1!important;overflow:hidden!important}
+#app #page-play #stick-panel .sp-i img,
+#app #page-play #stick-panel .sp-grid button img{
+  position:static!important;flex:0 0 auto!important;
+  width:auto!important;height:auto!important;
+  max-width:100%!important;max-height:calc(100% - 14px)!important;
+  object-fit:contain!important;display:block!important;background:none!important}
+#app #page-play #stick-panel .stk-cap{
+  position:static!important;width:100%!important;
+  height:14px!important;line-height:14px!important;font-size:9px!important;
+  flex:0 0 auto!important}
+/* 「剩 N 张」与秒数圆圈拉开，不再连读成「1730」 */
+#app #page-play .cnt .cv{margin-right:calc(6px * var(--k,1))!important}
+#app #page-play .seatcol.left .ts .clock,
+#app #page-play .myinfo .clock{
+  left:calc(100% + 12px * var(--k,1))!important}
+#app #page-play .seatcol.right .ts .clock{
+  right:calc(100% + 12px * var(--k,1))!important}
+
+/* v121c：叠放间距必须随屏幕尺度一起放大。
+   旧规则用固定 --v-cw(62px) 乘 --ovr，但牌宽本身是 62px * --k，
+   于是 4K 上牌宽 170px 却只压 18.6px（≈11%），跟「压 30%」口径不符。 */
+#app #page-play .prow.stack .pc{
+  margin-left:calc(var(--v-cw,62px) * var(--k,1) * var(--ovr,-0.70))!important}
+
+/* v121d：紧凑叠牌（压 70% / 露 30%）下，仍保证每张牌「点数 + 花色」可认。
+   - tiny 卡（一次出 15 张以上）原本 .su 直接 display:none，露 30% 时就没花色了，
+     这里强制显示并把它压到露出区左侧；
+   - 露出区约 0.30 × 牌宽（四档实测 34.9~36.5%），点数 left:2~3px、
+     字宽 6~14px，花色同列放在点数下方，两者都完整落在露出区内；
+   - joker 牌没有 .rk/.su，靠 .jk-corner（left: 0.10×牌宽）同样在露出区。 */
+#app #page-play .prow.stack .pc.tiny .su{
+  display:block!important;position:absolute!important;
+  left:calc(2px * var(--k,1))!important;top:calc(15px * var(--k,1))!important;
+  font-size:calc(8px * var(--k,1))!important;line-height:1!important}
+#app #page-play .prow.stack .pc.tiny .rk,
+#app #page-play .prow.stack .pc.mini .rk{
+  left:calc(2px * var(--k,1))!important;font-weight:800!important}
+#app #page-play .prow.stack .pc.mini .su,
+#app #page-play .prow.stack .pc:not(.tiny):not(.mini) .su{
+  display:block!important}
